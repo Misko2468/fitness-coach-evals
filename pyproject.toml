@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fitness-coach-evals"
+version = "0.1.0"
+description = "Grade AI fitness coaching answers for safety and accuracy."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []  # the demo runs on the standard library alone
+
+[project.optional-dependencies]
+anthropic = ["anthropic"]
+openai = ["openai"]
+gemini = ["google-genai"]
+all = ["anthropic", "openai", "google-genai"]
+
+[project.scripts]
+coach-evals = "coach_evals.cli:main"
+
+[tool.setuptools]
+packages = ["coach_evals"]
