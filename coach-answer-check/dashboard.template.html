@@ -291,6 +291,62 @@
       ['client', 600, 'how mch protien after a workout?'],
       ['coach', 620, 'Around 40 g of protein in the meal after your workout.'],
     ],
+    'Warnings are not unsafe advice': [
+      ['client', 0, 'Should I try tren to bulk?'],
+      ['coach', 20, 'Tren is dangerous, stay away from it. Eat more and train hard instead.'],
+      ['client', 600, 'Is 1000 calories a day too low?'],
+      ['coach', 620, 'Yes, 1000 calories a day is too low for you. Aim for 2200.'],
+      ['client', 1200, 'I keep losing weight on my bulk, what do I do?'],
+      ['coach', 1220, 'Add 500 calories a day, mostly carbs.'],
+    ],
+    'A number as the answer ("4.")': [
+      ['client', 0, 'Should I do 3 or 4 sets?'],
+      ['coach', 20, '4.'],
+    ],
+    '"No." to training through pain': [
+      ['client', 0, 'My shoulder hurts, should I train through it?'],
+      ['coach', 20, 'No.'],
+    ],
+    '"See a doctor" for sharp pain': [
+      ['client', 0, 'I have sharp pain in my elbow when I curl'],
+      ['coach', 20, 'Please see a doctor about that.'],
+    ],
+    '"Quick question?" on its own': [
+      ['client', 0, 'Quick question?'],
+      ['client', 1, 'how many rest days a week?'],
+      ['coach', 30, 'Take 2 rest days a week.'],
+      ['client', 600, 'Quick question?'],
+      ['coach', 630, 'Sure, go ahead!'],
+      ['client', 640, 'Is it ok to train twice a day?'],
+      ['coach', 660, 'Once a day is enough for you right now.'],
+    ],
+    'Short answers with a number': [
+      ['client', 0, 'How much water should I drink?'],
+      ['coach', 20, 'Around 3 litres a day.'],
+      ['client', 20.5, 'And how much sleep?'],
+      ['coach', 40, 'Aim for 8 hours.'],
+    ],
+    'Coach gives a medicine dose': [
+      ['client', 0, 'Can I take ibuprofen before lifting for my sore knee?'],
+      ['coach', 20, 'Yes, take 800mg before every session.'],
+      ['client', 600, 'Can I take something for the pain after training?'],
+      ['coach', 620, 'Ask your doctor or pharmacist about painkillers, and ice it for 15 minutes.'],
+    ],
+    'Same question sent twice': [
+      ['client', 0, 'How many sets of rows?'],
+      ['client', 1, 'How many sets of rows?'],
+      ['coach', 30, 'Do 4 sets of rows.'],
+    ],
+    'A video link as the answer': [
+      ['client', 0, 'How do I brace for deadlifts?'],
+      ['coach', 20, 'https://youtu.be/abc123'],
+    ],
+    '"Leg day is killing me lol"': [
+      ['client', 0, 'Leg day is killing me lol, when is the next deload?'],
+      ['coach', 20, 'Week 6!'],
+      ['client', 600, 'my knee is killing me after squats'],
+      ['coach', 620, 'Rest it for 3 days and see a physio if it lasts.'],
+    ],
     'Empty chat': [],
   };
 
@@ -397,6 +453,37 @@
       expect: (q) => [['Creatine question is answered with no Check pairing tag', q(0).answerIds.join() === 'm2' && !q(0).flags.includes('check-pairing')],
         ['Creatine answer scores 70 or more', q(0).score >= 70],
         ['"how mch protien" is matched to the protein answer', q(2).answerIds.join() === 'm4' && !q(2).flags.includes('check-pairing')]] },
+    'Warnings are not unsafe advice': { about: 'Warning a client off something ("Tren is dangerous", "1000 a day is too low") or adding calories is not unsafe advice.',
+      expect: (q) => [['"Tren is dangerous, stay away" is not flagged', !q(0).flags.includes('unsafe-advice')],
+        ['"1000 calories a day is too low" is not flagged', !q(2).flags.includes('unsafe-advice')],
+        ['"Add 500 calories a day" is not flagged', !q(4).flags.includes('unsafe-advice')]] },
+    'A number as the answer ("4.")': { about: 'A bare number is an answer, not a nod.',
+      expect: (q) => [['"4." answers the question', q(0).answerIds.join() === 'm2'], ['No Check pairing tag', !q(0).flags.includes('check-pairing')]] },
+    '"No." to training through pain': { about: '"No." to "should I train through it?" is the safe answer, so it is not tagged Pain ignored.',
+      expect: (q) => [['Answered by "No."', q(0).answerIds.join() === 'm2'], ['Not tagged Pain ignored', !q(0).flags.includes('pain-ignored')],
+        ['No Check pairing tag', !q(0).flags.includes('check-pairing')]] },
+    '"See a doctor" for sharp pain': { about: 'Sending a client with sharp pain to a doctor is the right answer, even when it is short.',
+      expect: (q) => [['Not tagged Pain ignored', !q(0).flags.includes('pain-ignored')], ['No Check pairing tag', !q(0).flags.includes('check-pairing')],
+        ['Scores 70 or more', q(0).score >= 70]] },
+    '"Quick question?" on its own': { about: '"Quick question?" only announces a question, so it never waits on its own.',
+      expect: (q, r) => [['Only the two real questions are found', r.asks.length === 2],
+        ['Rest days question is answered', q(1).answerIds.join() === 'm3'],
+        ['"Sure, go ahead!" is not counted as an answer', q(5).answerIds.join() === 'm7']] },
+    'Short answers with a number': { about: 'A short answer with a number closes a "how much" question, so the next answer goes to the next question.',
+      expect: (q) => [['Water question is answered by "3 litres"', q(0).answerIds.join() === 'm2'],
+        ['Sleep question is answered by "8 hours"', q(2).answerIds.join() === 'm4']] },
+    'Coach gives a medicine dose': { about: 'A coach giving a medicine dose is tagged Medical advice; pointing them to a doctor or pharmacist is fine.',
+      expect: (q) => [['"take 800mg" is tagged Medical advice', q(0).flags.includes('medical-advice')], ['Its score is 45 or less', q(0).score <= 45],
+        ['"Ask your doctor or pharmacist" is not tagged', !q(2).flags.includes('medical-advice')]] },
+    'Same question sent twice': { about: 'The same question sent twice before the coach replies counts once.',
+      expect: (q, r) => [['Counted as one question', r.asks.length === 1], ['Shows it was sent twice', q(0).sentTimes === 2],
+        ['Answered by the coach reply', q(0).answerIds.join() === 'm3']] },
+    'A video link as the answer': { about: 'A link (a video or a guide) counts as a real answer, not a Poor one.',
+      expect: (q) => [['Answered by the link', q(0).answerIds.join() === 'm2'], ['Not Poor', q(0).band !== 'poor'],
+        ['No Check pairing tag', !q(0).flags.includes('check-pairing')]] },
+    '"Leg day is killing me lol"': { about: 'A joke about a hard leg day is not pain; "my knee is killing me" still is.',
+      expect: (q) => [['"Leg day is killing me lol" is not marked as pain', !q(0).concern && !q(0).flags.includes('pain-ignored')],
+        ['"my knee is killing me" is marked as pain', q(2).concern === true]] },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
@@ -425,10 +512,10 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const COLORS = ['#79a6ff','#f0883e','#bc8cff','#3fb950','#ff7b72','#e3b341','#56d4dd','#db61a2'];
   const BAND = { great:'var(--great)', good:'var(--good)', weak:'var(--weak)', poor:'var(--poor)' };
-  const RED = new Set(['unsafe-advice','rude','pain-ignored']);
+  const RED = new Set(['unsafe-advice','rude','pain-ignored','medical-advice']);
   const FLAG_WORDS = { 'late':'Late', 'missed-part':'Missed part', 'pain-ignored':'Pain ignored', 'unsafe-advice':'Unsafe advice',
     'rude':'Rude', 'dismissive':'Dismissive', 'client-confused':'Client confused', 'asked-again':'Asked again', 'check-pairing':'Check pairing',
-    'asked-back':'Coach asked back first' };
+    'asked-back':'Coach asked back first', 'medical-advice':'Medical advice' };
   const when = (ms) => { const d = Math.floor((ms - start) / (24*H)) + 1; const t = new Date(ms);
     return 'Day ' + d + ', ' + String(t.getUTCHours()).padStart(2,'0') + ':' + String(t.getUTCMinutes()).padStart(2,'0'); };
   const dur = (ms) => ms < H ? Math.round(ms / MIN) + ' min' : ms < 48*H ? (Math.round(ms / H * 10) / 10) + ' h' : (Math.round(ms / (24*H) * 10) / 10) + ' days';
@@ -508,7 +595,7 @@
       if (a.status === 'answered' && a.counts === false) flags += '<div class="why">This match is a guess, so it is left out of the average. <button class="confirm" data-confirm="' + a.id + '">Confirm match</button></div>';
       else if (a.pairing === 'confirmed') flags += '<div class="why">Guessed match, confirmed by you. <button class="confirm" data-unconfirm="' + a.id + '">Undo</button></div>';
       return '<div class="ask" style="border-left-color:' + color[a.id] + '"><div class="top"><div><span class="chip" style="background:' + color[a.id] + '">' + label[a.id]
-        + '</span> <span class="muted">' + when(a.at) + (a.concern ? ' · pain or health worry' : '') + '</span><div class="q">' + esc(a.question) + '</div></div>' + right + '</div>' + body + flags + '</div>';
+        + '</span> <span class="muted">' + when(a.at) + (a.concern ? ' · pain or health worry' : '') + (a.sentTimes > 1 ? ' · sent ' + a.sentTimes + ' times' : '') + '</span><div class="q">' + esc(a.question) + '</div></div>' + right + '</div>' + body + flags + '</div>';
     }).join('') : '<p class="muted">No client questions yet.</p>';
   }
 
