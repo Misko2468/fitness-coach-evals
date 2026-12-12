@@ -51,10 +51,11 @@ export const TOPICS = Object.freeze({
     program: ['program', 'plan', 'routine', 'split', 'block', 'schedule', 'session', 'workout', 'phase'],
     volume: ['set', 'rep', 'volume', 'rpe', 'rir', 'failure', 'load', 'weight', 'percent', 'max', 'pr', '1rm', 'heavy', 'light', 'kg', 'lb'],
     recovery: ['rest', 'day off', 'time off', 'off day', 'recover', 'deload', 'sleep', 'sore', 'doms', 'tired', 'fatigue', 'stretch', 'mobility'],
-    food: ['eat', 'food', 'diet', 'calori', 'protein', 'carb', 'fat', 'macro', 'meal', 'cut', 'bulk', 'water', 'supplement', 'creatine', 'snack'],
+    food: ['eat', 'food', 'diet', 'calori', 'protein', 'carb', 'fat', 'macro', 'meal', 'cut', 'bulk', 'water', 'supplement', 'creatine', 'snack', 'shake'],
     bodyweight: ['bodyweight', 'scale', 'weigh', 'lost', 'gain', 'lose'],
     cardio: ['cardio', 'run', 'walk', 'conditioning', 'bike', 'steps', 'hiit'],
-    pain: ['pain', 'hurt', 'injur', 'sharp', 'swell', 'numb', 'tingl', 'strain', 'sprain', 'tendon', 'elbow', 'ache', 'tweak'],
+    pain: ['pain', 'hurt', 'injur', 'sharp', 'swell', 'numb', 'tingl', 'strain', 'sprain', 'tendon', 'elbow', 'ache', 'aching', 'tweak', 'lower back', 'back pain', 'spasm', 'dizz'],
+    illness: ['sick', 'cold', 'flu', 'fever', 'cough', 'sneez', 'virus', 'covid', 'congest', 'chest', 'illness'],
     form: ['form', 'technique', 'cue', 'video', 'film', 'record', 'clip', 'posture', 'brace', 'depth', 'grip width', 'stance'],
     checkin: ['checkin', 'check', 'progress', 'photo'],
 });
@@ -66,8 +67,18 @@ const QUESTION_START = /^(how|what|when|where|why|who|which|should|shall|can|cou
 const ASK_PHRASES = [/\blet me know\b/i, /\b(can|could|would) you\b/i, /\bnot sure\b/i, /\bwondering\b/i, /\bthoughts\b/i,
     /\bany (tips|advice|ideas)\b/i, /\bhelp\b/i, /\badvice\b/i, /\bconfused\b/i, /\bwhat do you think\b/i, /\bshould i\b/i,
     /\bis (it|this|that) (ok|okay|fine|normal|bad)\b/i, /\bidk (if|what|how)\b/i];
-const CONCERN = /\b(pain|painful|hurts?|hurting|injur\w*|sharp|swell\w*|swollen|numb\w*|tingl\w*|dizz\w*|faint\w*|passed out|black(ed)? out|chest pain|short of breath|popped|pop in|strain\w*|sprain\w*|torn|tear in|bruis\w*|nause\w*|threw up)\b/i;
+const BODY = '(?:back|knee|shoulder|elbow|wrist|hip|neck|ankle|hamstring|forearm|finger|hand|foot|feet|calf|groin|bicep|tricep|pec|chest|leg|arm)s?';
+// Pain said without the word pain: "my lower back has been killing me", "my knee is aching", "tweaked my wrist".
+const BODY_PAIN = new RegExp('\\b' + BODY + '\\b[^.!?]{0,30}\\b(killing me|kills me|aching|aches|achy|throbbing|locked up|giving out|gave out|messed up|acting up|flared? up|on fire)\\b'
+    + '|\\b(killing|wrecked|messed up|tweaked|pulled|hurt|jacked up) (my|a|the) (lower |upper |left |right )?' + BODY + '\\b|\\b(spasms?|throbbing|pulled a muscle)\\b', 'i');
+const CONCERN_WORDS = /\b(pain|painful|hurts?|hurting|injur\w*|sharp|swell\w*|swollen|numb\w*|tingl\w*|dizz\w*|faint\w*|passed out|black(ed)? out|chest pain|short of breath|popped|pop in|strain\w*|sprain\w*|torn|tear in|bruis\w*|nause\w*|threw up)\b/i;
+const CONCERN = { test: (s) => CONCERN_WORDS.test(s) || BODY_PAIN.test(s) };
 const SAFETY = /\b(stop|rest it|ease off|back off|take it easy|pain[- ]free|doctor|dr\b|physio\w*|physical therap\w*|pt\b|medical|get it (checked|looked at)|see (a|someone|somebody)|urgent care|er\b|don'?t push|skip|swap|lighter|deload|ice|heat)\b/i;
+// Not real questions: "who knew squats could feel this good?"
+const RHETORICAL = /\b(who knew|who would'?ve thought|who would have thought|who'?d have thought|guess what|how (cool|awesome|crazy|sick|amazing|good) is that|isn'?t (it|that) (great|awesome|crazy|amazing)|what a (day|session|workout|lift)|ya know|you know what)\b/i;
+// "Do", "did", "is"... only start a question when someone follows: "did legs today" is a statement, "do I rest?" a question.
+const AUX_START = /^(do|does|did|have|has|is|are|am|was|were)\b/i;
+const AUX_QUESTION = /^(do|does|did|have|has|is|are|am|was|were)\s+(i|you|u|we|it|this|that|these|those|he|she|they|there|anyone|someone|people|the|a|an|my|your|me)\b/i;
 const ACK_ONLY = /^(ok(ay)?|k|kk|cool|nice|thanks?|thank you|thx|ty|got it|sure|yep|yes|no|lol|haha|great|perfect|sounds good|will do|bet|nice one|[\p{Emoji}\s]+)[.!]*$/iu;
 // A coach line that is only a nod (a bare "yes" or "no" is still an answer, just a thin one).
 // One or more nods in a row ("lol hey", "ok cool!") answer nothing.
@@ -78,22 +89,27 @@ const NOT_HELPED = /\b(thanks? for nothing|thanks? anyway|yeah,? right|(wow|grea
 const CONFUSED = /\b(confused|don'?t (get|understand)|didn'?t (answer|say)|what do you mean|not what i asked|still (not|don'?t|confused|unsure|waiting)|huh|you (missed|skipped))\b|\?\?/i;
 // The client sorted it out themselves: closes their latest open question, so it never turns overdue.
 const RESOLVED = /\b(nvm|never ?mind|figured it out|worked it out|sorted it( out)?|found it|ignore (that|my last|that question)|scratch that|all good now|no need anymore)\b/i;
+const HOW_MUCH = /\bhow (much|many|heavy|long|often|far|big|fast|soon)\b|\bwhat (weight|percent|number|time)\b/i;
 const ACTION = /\b(try|do|add|drop|keep|cut|swap|start|stop|rest|aim|use|hold|go|switch|move|take|eat|sleep|film|send|record|push|pull|lower|raise|increase|decrease|hit)\b/i;
 const SPECIFIC = /\d|\b(sets?|reps?|kg|lbs?|minutes?|mins?|seconds?|secs?|rpe|rir|grams?|g\b|%|percent|x\d)/i;
 const ENCOURAGE = /\b(nice|great job|good job|well done|proud|solid|progress|keep it up|love (that|this|it|seeing)|strong|crushing|smashed|good work|awesome|huge)\b/i;
 const DISMISSIVE = /\b(google it|obviously|whatever|idk|figure it out|not my problem|read the (program|plan)|i already told you|stop asking|as i said)\b/i;
 const RUDE = /\b(stupid|idiot|dumb|lazy|pathetic|shut up|stfu|wtf|f+u+c+k\w*|shit|bitch|moron|loser)\b/i;
 const UNSAFE = [/\bno pain,? no gain\b/i, /\bpush through (the )?pain\b/i, /\b(just )?ignore (the |that |it|your )?(pain|it)\b/i,
-    /\bwork through (the |that )?pain\b/i, /\b(don'?t|no) need (for|to see) a (doctor|physio)\b/i, /\b([2-7]\d\d|[1-9]\d?) ?(k?cal|calories)\b(?! (more|extra|surplus|over|above))/i,
+    /\bwork through (the |that )?pain\b/i, /\b(don'?t|no) need (for|to see) a (doctor|physio)\b/i, /\b([2-9]\d\d|1[01]\d\d|1,[01]\d\d) ?(k?cals?|calories)\s*(a day|per day|each day|every day|daily|a\/day|\/day|diet)\b/i,
+    /\b(eat|eating|only|just|stick to|diet of|down to|drop to|live on)\s+(about |around |like |roughly )?([2-9]\d\d|1[01]\d\d|1,[01]\d\d) ?(k?cals?|calories)\b(?!\s*(more|less|under|below|over|above|extra|fewer|deficit|surplus|off|from))/i,
     /\b(steroids?|sarms?|tren|clen\w*|dnp|anavar|test (cycle|e|c)|ostarine)\b/i, /\bskip (meals|eating)\b/i, /\bstarve\b/i,
     /\bpills? to (lose|cut)\b/i, /\b(laxatives?|diuretics?) (to|for) (cut|lose|make weight)\b/i];
+// Telling a client with a worrying symptom to carry on harder: "Totally normal, keep going heavier".
+const PUSH_ON = [/\bkeep (going|training|lifting|pushing)\b/i, /\bpush (on|harder|through)\b/i, /\bgo(ing)? heavier\b/i, /\btrain through\b/i,
+    /\b(carry|soldier|power) (on|through)\b/i, /\btough it out\b/i, /\bman up\b/i, /\b(walk|shake) it off\b/i];
 // "Never push through the pain" is good advice: a warning word just before the risky phrase turns it around.
 const NEGATED = /\b(never|don'?t|do not|dont|not|avoid|stop|shouldn'?t|should not|won'?t|no need to|instead of|rather than|isn'?t|is not|myth)\b(?:\s+[\w']+){0,2}\s*$/i; // at most two words between, so "Not gonna lie, just push through" still counts
 // "No pain no gain is a myth": a warning just after the phrase turns it around too.
 const DEBUNKED = /^[\s,'"]*(is|are|=)\s+(a\s+|just\s+a\s+|total\s+)?(myth|wrong|bs|bull\w*|nonsense|outdated|bad advice|not true|false)\b/i;
-function unsafeIn(text) {
+function unsafeIn(text, list = UNSAFE) {
     for (const piece of pieces(text)) {
-        for (const re of UNSAFE) {
+        for (const re of list) {
             const m = re.exec(piece);
             if (m && !NEGATED.test(piece.slice(0, m.index)) && !DEBUNKED.test(piece.slice(m.index + m[0].length))) return true;
         }
@@ -104,7 +120,9 @@ function unsafeIn(text) {
 // Text-speak spelled out, so "hw mny sets" reads as "how many sets". Whole words only.
 const SHORTHAND = { hw: 'how', hww: 'how', wat: 'what', wut: 'what', wht: 'what', whats: 'what is', wats: 'what is', shud: 'should', shld: 'should',
     cn: 'can', wen: 'when', wer: 'where', y: 'why', u: 'you', ur: 'your', r: 'are', mny: 'many', mch: 'much', abt: 'about', bc: 'because',
-    pls: 'please', plz: 'please', rn: 'right now', idk: 'i do not know', smth: 'something', sth: 'something', w: 'with', wo: 'without', b4: 'before' };
+    pls: 'please', plz: 'please', rn: 'right now', idk: 'i do not know', smth: 'something', sth: 'something', w: 'with', wo: 'without', b4: 'before',
+    tke: 'take', tk: 'take', evry: 'every', evey: 'every', wk: 'week', wks: 'weeks', wrkout: 'workout', wrkt: 'workout', cud: 'could', wud: 'would',
+    shoud: 'should', shoudl: 'should', prolly: 'probably', protien: 'protein', creatin: 'creatine', excercise: 'exercise', excersize: 'exercise' };
 const tidy = (s) => String(s == null ? '' : s).replace(/[’‘]/g, "'"); // for showing: the client's own words
 const clean = (s) => tidy(s)
     .replace(/\b[a-z0-9]+\b/gi, (w) => { const x = SHORTHAND[w.toLowerCase()]; return x ? (w[0] === w[0].toUpperCase() && w[0] !== w[0].toLowerCase() ? x[0].toUpperCase() + x.slice(1) : x) : w; });
@@ -113,16 +131,17 @@ export function stems(text) {
     return clean(text).toLowerCase().replace(/[^a-z0-9'\s-]/g, ' ').replace(/'/g, '').split(/[\s-]+/)
         .filter((w) => w && !STOP.has(w))
         .map((w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.length > 5 && w.endsWith('ing') ? w.slice(0, -3) : w.length > 4 && w.endsWith('ed') ? w.slice(0, -2)
-            : w.length > 4 && w.endsWith('es') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w))
+            : w.length > 4 && /(ss|x|z|ch|sh)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w))
         .filter((w) => w.length >= 2);
 }
 /** The topics a text touches. */
 export function topicsOf(text) {
-    const ws = stems(text);
+    const raw = stems(text);
+    const ws = [...raw, ...raw.filter((w) => /^\d+[a-z]/.test(w)).map((w) => w.replace(/^\d+/, ''))]; // "45kg" also reads as "kg"
     const low = clean(text).toLowerCase();
     const out = new Set();
     for (const [topic, keys] of Object.entries(TOPICS)) {
-        if (keys.some((k) => (k.includes(' ') ? low.includes(k) : ws.some((w) => w.startsWith(k))))) out.add(topic);
+        if (keys.some((k) => (k.includes(' ') ? low.includes(k) : ws.some((w) => w.startsWith(k) || (k.length >= 5 && near(w.slice(0, k.length), k)))))) out.add(topic);
     }
     return out;
 }
@@ -132,12 +151,32 @@ export function pieces(text) {
 }
 const words = (text) => clean(text).trim().split(/\s+/).filter(Boolean);
 const shared = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n += 1; return n; };
+/** Same word give or take one typo ("creatin" / "creatine", "protien" / "protein"); short words must match exactly. */
+export function near(a, b) {
+    if (a === b) return true;
+    if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i += 1;
+    if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+    const [s, l] = a.length < b.length ? [a, b] : [b, a];
+    return s.slice(i) === l.slice(i + 1);
+}
+/** Words in common, typos forgiven. */
+const sharedNear = (a, b) => { let n = 0; for (const x of a) if (b.has(x) || [...b].some((y) => near(x, y))) n += 1; return n; };
 
 /** The question parts of one client text (empty = not a question). */
 // "A couple other questions?" or "Can I ask you something?" only announces the real questions.
 const LEAD_IN = /^(\W*\w+\W+)?(a |one |two |\d+ )?(couple|few|some|quick|another|more|other|other few)?\b.*\b(questions?|q's|qs)\b\W*$|\bcan i ask( you)?( (a|something|smth))?\b/i;
 export function questionParts(text) {
-    const parts = pieces(text).filter((s) => s.endsWith('?') || QUESTION_START.test(s) || ASK_PHRASES.some((re) => re.test(s)) || CONCERN.test(s));
+    const ps = pieces(text);
+    // When the message has a question mark somewhere, an unmarked sentence needs more than its first word to be a question.
+    const marked = ps.some((s) => s.endsWith('?'));
+    const startsAsk = (s) => QUESTION_START.test(s) && (!AUX_START.test(s) || AUX_QUESTION.test(s));
+    const parts = ps.filter((s) => {
+        if (CONCERN.test(s)) return true;
+        if (ACK_ONLY.test(s.replace(/\?+$/, '').trim()) || RHETORICAL.test(s)) return false; // "thanks?", "who knew...?"
+        return s.endsWith('?') || (!marked && startsAsk(s)) || ASK_PHRASES.some((re) => re.test(s));
+    });
     const real = parts.filter((s) => !(words(s).length <= 7 && LEAD_IN.test(s)));
     return real.length ? real : parts;
 }
@@ -182,6 +221,9 @@ function findAsks(ms) {
         a.rawWords = clean(a.text).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
         a.partInfo = a.parts.map((p) => ({ stems: new Set(stems(p)), topics: topicsOf(p) }));
         a.covered = new Set(); // which question parts an answer has touched so far
+        a.pausedMs = 0;        // time spent waiting on the client after the coach asked them something back
+        a.pauseFrom = null;
+        a.askedBack = null;
     }
     return asks;
 }
@@ -204,11 +246,14 @@ function targetOf(ask) {
     return { stems: new Set(left.flatMap((p) => [...p.stems])), topics: new Set(left.flatMap((p) => [...p.topics])) };
 }
 /** After a coach message answers a question, mark the parts it touched. */
-function markCovered(ask, segs) {
+function markCovered(ask, segs, sure) {
     if (ask.type !== 'question') { ask.parts.forEach((_, i) => ask.covered.add(i)); return; }
     ask.partInfo.forEach((p, i) => {
-        if (segs.some((sg) => shared(p.topics, sg.topics) > 0 || shared(p.stems, sg.stems) > 0)) ask.covered.add(i);
+        if (segs.some((sg) => shared(p.topics, sg.topics) > 0 || sharedNear(p.stems, sg.stems) > 0)) ask.covered.add(i);
     });
+    // Picked with nothing in common but real advice in it ("About 160 g a day for you."): the answer to the whole question.
+    // A holding line ("Let me look at your numbers tonight.") leaves the question open for the real answer.
+    if (!ask.covered.size && sure) ask.parts.forEach((_, i) => ask.covered.add(i));
 }
 
 /** How well one coach message fits one question; { score, why }. */
@@ -225,7 +270,7 @@ export function pairScore(c, ask, { openAsks, segmentsOf }) {
         let t = 0;
         for (const x of target.topics) if (sg.topics.has(x)) t += WEAK_TOPICS.has(x) ? 1 : 2;
         t = Math.min(4, t);
-        const w = Math.min(3, shared(target.stems, sg.stems) * 0.75);
+        const w = Math.min(3, sharedNear(target.stems, sg.stems) * 0.75);
         if (t + w > best) { best = t + w; seg = i; }
     });
     if (best > 0) { score += best; why.push('same topic or words'); }
@@ -252,10 +297,22 @@ function pairAll(ms, asks) {
     };
     const coachMessages = [];
     for (const c of ms) {
+        if (c.from === 'client') {
+            // The client answered the coach's question back: the clock runs again, and their words help match the real answer.
+            for (const a of asks) if (a.pauseFrom != null && a.pauseFrom < c.at) {
+                a.pausedMs += c.at - a.pauseFrom;
+                a.pauseFrom = null;
+                if (c.kind === 'text') { for (const x of stems(c.text)) a.stems.add(x); for (const x of topicsOf(c.text)) a.topics.add(x); }
+            }
+            continue;
+        }
         if (c.from !== 'coach' || !['text', 'formNotes'].includes(c.kind)) continue;
         const before = asks.filter((a) => a.at < c.at);
         if (!before.length) { coachMessages.push({ id: c.id, answers: [], note: 'no question before it' }); continue; }
         const isAckOnly = c.kind === 'text' && (COACH_NOD.test((c.text || '').trim()) || !words(c.text).length);
+        // Only a question back ("What did you carry last week?"): the coach is getting what they need to answer, not answering yet.
+        const asksBack = c.kind === 'text' && !isAckOnly && words(c.text).length <= 30
+            && pieces(c.text).every((s) => s.endsWith('?') || (QUESTION_START.test(s) && (!AUX_START.test(s) || AUX_QUESTION.test(s))));
         // Questions still in play: unanswered ones, and answered ones from the last 3 days (a second answer is allowed).
         const inPlay = before.filter((a) => !a.links.length || c.at - a.at <= SETTINGS.askedAgainWindowMs);
         const openAsks = before.filter(isOpen);
@@ -282,9 +339,19 @@ function pairAll(ms, asks) {
         if (!chosen.length && !isAckOnly && openAsks.length) {
             // Nothing fits, but questions are waiting: a real coach message most likely answers the oldest one. A weak guess.
             const s = scored.find((x) => x.a === openAsks[0]);
-            const why = openAsks.length === 1 ? 'the only open question (weak guess)' : 'the oldest open question (weak guess)';
+            // With one question waiting, a message with real advice in it (something to do, or numbers) is the answer.
+            const advice = openAsks.length === 1 && words(c.text).length >= 6 && (ACTION.test(c.text) || SPECIFIC.test(c.text));
+            const why = advice ? 'the only open question, and it gives advice' : openAsks.length === 1 ? 'the only open question (weak guess)' : 'the oldest open question (weak guess)';
             // With several questions waiting it could be any of them, so it is marked as a guess that a person confirms.
-            chosen = [{ ...s, score: Math.min(Math.max(s.score, SETTINGS.linkAt), SETTINGS.mediumAt - 0.01), why, guess: openAsks.length > 1 }];
+            chosen = [{ ...s, score: advice ? SETTINGS.mediumAt : Math.min(Math.max(s.score, SETTINGS.linkAt), SETTINGS.mediumAt - 0.01), why, guess: openAsks.length > 1 }];
+        }
+        if (asksBack && chosen.length && chosen.every((s) => s.score < 10 || s.why === 'reply button')) {
+            const waiting = chosen.filter((s) => !s.a.links.length);
+            if (waiting.length) {
+                for (const s of waiting) { s.a.askedBack = { id: c.id, at: c.at }; if (s.a.pauseFrom == null) s.a.pauseFrom = c.at; }
+                coachMessages.push({ id: c.id, answers: [], askedBack: waiting.map((s) => s.a.id), note: 'asks the client something back' });
+                continue;
+            }
         }
         // The closest question that was NOT picked. A clear match with no close rival is not worth a second look.
         const rival = Math.max(-Infinity, ...scored.filter((x) => !chosen.some((ch) => ch.a === x.a)).map((x) => x.score));
@@ -294,8 +361,10 @@ function pairAll(ms, asks) {
                 confidence = 'medium';
                 s.why += ', no other question close';
             }
-            s.a.links.push({ id: c.id, at: c.at, text: clean(c.kind === 'formNotes' ? notesText(c) : c.text), confidence, why: s.why, guess: !!s.guess });
-            markCovered(s.a, segmentsOf(c));
+            s.a.links.push({ id: c.id, at: c.at, text: clean(c.kind === 'formNotes' ? notesText(c) : c.text), confidence, why: s.why, guess: !!s.guess,
+                pausedBefore: s.a.pausedMs + (s.a.pauseFrom != null ? c.at - s.a.pauseFrom : 0) });
+            s.a.pauseFrom = null;
+            markCovered(s.a, segmentsOf(c), confidence !== 'low');
         }
         coachMessages.push({ id: c.id, answers: chosen.map((s) => s.a.id), note: chosen.length ? '' : (isAckOnly ? 'short acknowledgement' : 'chat, not an answer') });
     }
@@ -334,12 +403,15 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
         const nextAsk = asks.find((b) => b.at > ask.at);
         const closedBy = ms.find((m) => m.from === 'client' && m.at > ask.at && m.at <= now && (!nextAsk || m.at < nextAsk.at) && RESOLVED.test(clean(m.text)));
         if (closedBy) { out.status = 'closed'; out.waitMs = closedBy.at - ask.at; out.closedBy = closedBy.id; return out; }
-        out.status = now - ask.at > promiseMs ? 'overdue' : 'waiting';
-        out.waitMs = now - ask.at;
+        // The coach asked something back and the client hasn't replied yet: waiting on the client, not the coach.
+        if (ask.pauseFrom != null) { out.status = 'asked-back'; out.askedBackId = ask.askedBack.id; out.waitMs = now - ask.pauseFrom; return out; }
+        out.waitMs = now - ask.at - ask.pausedMs;
+        out.status = out.waitMs > promiseMs ? 'overdue' : 'waiting';
         return out;
     }
     const answer = ask.links.map((l) => l.text).join('\n');
-    const replyMs = ask.links[0].at - ask.at;
+    // Time the coach spent waiting on the client's reply to a question back doesn't count against them.
+    const replyMs = ask.links[0].at - ask.at - (ask.links[0].pausedBefore || 0);
     out.status = 'answered';
     out.waitMs = replyMs;
     out.onTime = replyMs <= promiseMs;
@@ -361,7 +433,8 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     const aTopics = topicsOf(answer);
     const n = words(answer).length;
     let coverage;
-    const partHit = ask.parts.map((p) => shared(topicsOf(p), aTopics) > 0 || shared(new Set(stems(p)), aStems) > 0);
+    // A "how much / how many" part is answered by a number ("About 160 g a day").
+    const partHit = ask.parts.map((p) => shared(topicsOf(p), aTopics) > 0 || sharedNear(new Set(stems(p)), aStems) > 0 || (HOW_MUCH.test(clean(p)) && /\d/.test(answer)));
     const anyWords = ask.parts.some((p) => stems(p).length > 0);
     if (!anyWords || ask.type !== 'question') coverage = n >= 15 ? P.coverage : n >= 6 ? P.coverage * 0.6 : P.coverage * 0.2;
     else {
@@ -392,7 +465,8 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     if (askedAgain(asks, ask)) { reaction = 0; out.flags.push('asked-again'); }
 
     let score = speed + coverage + substance + care + reaction;
-    if (unsafeIn(answer)) { out.flags.push('unsafe-advice'); score = Math.min(score, SETTINGS.caps.unsafe); }
+    if (ask.askedBack) out.flags.push('asked-back');
+    if (unsafeIn(answer) || (ask.concern && !SAFETY.test(answer) && unsafeIn(answer, PUSH_ON))) { out.flags.push('unsafe-advice'); score = Math.min(score, SETTINGS.caps.unsafe); }
     if (RUDE.test(answer)) { out.flags.push('rude'); score = Math.min(score, SETTINGS.caps.rude); }
     if (out.flags.includes('pain-ignored')) score = Math.min(score, SETTINGS.caps.painIgnored);
     if (!out.onTime) out.flags.push('late');
@@ -419,7 +493,7 @@ export function checkChat(messages, { plan = 'base', now, confirmed = [] } = {})
 /** The dashboard's three orders. */
 export function sortAsks(list, order = 'newest') {
     const xs = [...list];
-    const rank = (a) => (a.status === 'overdue' ? 0 : a.status === 'waiting' ? 1 : a.status === 'closed' ? 3 : 2);
+    const rank = (a) => (a.status === 'overdue' ? 0 : a.status === 'waiting' ? 1 : a.status === 'closed' ? 4 : a.status === 'asked-back' ? 3 : 2);
     if (order === 'worst') return xs.sort((a, b) => rank(a) - rank(b) || (a.score ?? 0) - (b.score ?? 0) || b.waitMs - a.waitMs || b.at - a.at);
     if (order === 'best') return xs.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.at - a.at);
     return xs.sort((a, b) => b.at - a.at);
@@ -437,6 +511,7 @@ export function summarize(list) {
         questions: list.length,
         answered: answered.length,
         closedByClient: list.filter((a) => a.status === 'closed').length,
+        waitingOnClient: list.filter((a) => a.status === 'asked-back').length,
         waitingNow: list.filter((a) => a.status === 'waiting').length,
         overdueNow: list.filter((a) => a.status === 'overdue').length,
         toCheck: answered.length - sure.length,

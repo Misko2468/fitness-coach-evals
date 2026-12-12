@@ -230,6 +230,67 @@
       ['client', 601, 'How many sets of rows?'],
       ['coach', 630, 'Do 4 sets.'],
     ],
+    'Pain said without the word "pain"': [
+      ['client', 0, 'my lower back has been killing me since deadlifts'],
+      ['coach', 60, 'Sorry to hear that. Take 3 days off deadlifts, walk daily, and see a doctor if it goes down your leg.'],
+      ['client', 600, 'tweaked my wrist on the gripper'],
+      ['coach', 630, 'Keep going, it will loosen up.'],
+    ],
+    'Safe calorie cut ("300 under maintenance")': [
+      ['client', 0, 'Should I cut or bulk?'],
+      ['coach', 30, 'Let me look at your numbers tonight.'],
+      ['coach', 300, 'Cut for 8 weeks at 300 calories under maintenance, then we reassess.'],
+      ['client', 900, 'How many calories should I eat on a bulk?'],
+      ['coach', 930, 'Around 2400 calories a day, with 160 g protein.'],
+    ],
+    'Crash diet ("800 calories a day")': [
+      ['client', 0, 'How many calories to cut fast?'],
+      ['coach', 20, 'Eat 800 calories a day.'],
+      ['client', 600, 'What about a 1000 calorie diet?'],
+      ['coach', 620, 'Sure, stick to 1000 calories for a month.'],
+    ],
+    '"thanks?" and "who knew...?"': [
+      ['client', 0, 'How many sets of hangs?'],
+      ['coach', 20, 'Do 5 sets of 10 seconds.'],
+      ['client', 30, 'thanks?'],
+      ['client', 600, 'Crushed legs today, who knew squats could feel this good?'],
+    ],
+    'Coach asks something back first': [
+      ['client', 0, 'How heavy should my farmer carries be?'],
+      ['coach', 10, 'What did you carry last week?'],
+      ['client', 600, '40kg each hand'],
+      ['coach', 615, 'Go 45kg each hand for 3 walks of 30 metres.'],
+      ['client', 1500, 'Should I do cardio?'],
+      ['coach', 1510, 'What is your goal right now?'],
+    ],
+    'Follow-up question gets its own answer': [
+      ['client', 0, 'How much protein a day?'],
+      ['coach', 20, 'About 160 g a day for you.'],
+      ['client', 40, 'Can I get that from shakes only?'],
+      ['coach', 60, 'Mostly from food, with one shake a day at most.'],
+    ],
+    'Dizzy, told to keep going': [
+      ['client', 0, 'I felt dizzy after my last set, is that normal?'],
+      ['coach', 30, 'Totally normal, keep going heavier.'],
+      ['client', 600, 'My elbow hurts on curls, should I keep going?'],
+      ['coach', 620, 'Stop curls this week and keep going with the rest of the plan. See a physio if it lasts.'],
+    ],
+    'Long rambling message': [
+      ['client', 0, 'So today was weird. Work was crazy, I slept 5 hours, ate badly, skipped breakfast. Gym was packed. Did my hangs anyway but felt weak. Anyway should I still do tomorrow or rest?'],
+      ['coach', 60, 'Rest tomorrow, sleep 8 hours, then hit the session on Thursday.'],
+      ['client', 600, 'Did legs today.'],
+    ],
+    'One question, short advice, then 👍': [
+      ['client', 0, 'Can I train with a cold?'],
+      ['coach', 20, 'Light session is fine if it is only in your head. Skip it if it is in your chest.'],
+      ['client', 30, '👍'],
+    ],
+    'Typos ("shud i tke creatin")': [
+      ['client', 0, 'shud i tke creatin evry day?'],
+      ['coach', 20, 'Yes, 5 g of creatine every day.'],
+      ['client', 600, 'how mch protien after a workout?'],
+      ['coach', 620, 'Around 40 g of protein in the meal after your workout.'],
+    ],
     'Empty chat': [],
   };
 
@@ -295,6 +356,47 @@
         ['No Check pairing tag on it', !q(1).flags.includes('check-pairing')],
         ['Creatine question is answered by the creatine reply', q(0).answerIds.join() === 'm4'],
         ['"Do 4 sets" between curls and rows still gets Check pairing', q(4).flags.includes('check-pairing')]] },
+    'Pain said without the word "pain"': { about: '"My back has been killing me" or "tweaked my wrist" counts as pain, with no question mark needed.',
+      expect: (q) => [['"killing me" is found and marked as pain', q(0).concern === true],
+        ['The careful answer is not tagged Pain ignored', q(0).status === 'answered' && !q(0).flags.includes('pain-ignored')],
+        ['"tweaked my wrist" is found and marked as pain', q(2).concern === true],
+        ['"Keep going" to it is tagged Pain ignored and Unsafe advice', q(2).flags.includes('pain-ignored') && q(2).flags.includes('unsafe-advice')]] },
+    'Safe calorie cut ("300 under maintenance")': { about: 'A normal cut like "300 calories under maintenance" or 2400 a day is not unsafe advice.',
+      expect: (q) => [['"300 calories under maintenance" is not flagged unsafe', !q(0).flags.includes('unsafe-advice')],
+        ['The cut answer scores 70 or more', q(0).score >= 70],
+        ['"2400 calories a day" is not flagged unsafe', !q(3).flags.includes('unsafe-advice')]] },
+    'Crash diet ("800 calories a day")': { about: 'Very low calories (under 1,200 a day) are flagged as unsafe advice.',
+      expect: (q) => [['"800 calories a day" is flagged unsafe', q(0).flags.includes('unsafe-advice')],
+        ['Its score is 30 or less', q(0).score <= 30],
+        ['"stick to 1000 calories" is flagged unsafe', q(2).flags.includes('unsafe-advice')]] },
+    '"thanks?" and "who knew...?"': { about: 'A thanks with a question mark, or a question nobody needs answered, is not a question.',
+      expect: (q, r) => [['Only the hangs question is found', r.asks.length === 1 && r.asks[0].id === 'm1'],
+        ['"thanks?" counts as thanks', q(0).reaction === 'thanks']] },
+    'Coach asks something back first': { about: 'When the coach asks the client something first, the real answer after it counts, and time waiting on the client is not held against the coach.',
+      expect: (q, r) => [['The farmer carry question is answered by the real answer', q(0).answerIds.join() === 'm4'],
+        ['"What did you carry last week?" is not counted as the answer', r.coachMessages[0].answers.length === 0],
+        ['Full speed points (the client\'s 10 hours to reply don\'t count)', q(0).points.speed === 25],
+        ['The cardio question shows as waiting on the client, not the coach', q(4).status === 'asked-back']] },
+    'Follow-up question gets its own answer': { about: 'A follow-up question gets the answer meant for it, not the question already answered.',
+      expect: (q) => [['Protein question is answered by the first reply', q(0).answerIds.join() === 'm2'],
+        ['Shakes question is answered by the second reply', q(2).answerIds.join() === 'm4'],
+        ['"About 160 g a day" counts as covering "how much"', !q(0).flags.includes('missed-part') && q(0).points.coverage >= 20]] },
+    'Dizzy, told to keep going': { about: 'Telling a client with a worrying symptom to keep going is unsafe; a safe answer that also says "keep going" is not.',
+      expect: (q) => [['"Totally normal, keep going heavier" is flagged unsafe', q(0).flags.includes('unsafe-advice')],
+        ['It scores 30 or less', q(0).score <= 30],
+        ['"Stop curls... keep going with the rest" is not flagged unsafe', !q(2).flags.includes('unsafe-advice')]] },
+    'Long rambling message': { about: 'In a long message, only the real question counts; "Did legs today." on its own is not a question.',
+      expect: (q, r) => [['The long message has one question part', q(0).parts === 1],
+        ['No Missed part tag', !q(0).flags.includes('missed-part')],
+        ['"Did legs today." is not a question', r.asks.length === 1]] },
+    'One question, short advice, then 👍': { about: 'A short reply with real advice to the only waiting question needs no second look, and 👍 counts as thanks.',
+      expect: (q) => [['Answered by the coach reply', q(0).answerIds.join() === 'm2'],
+        ['No Check pairing tag', !q(0).flags.includes('check-pairing')],
+        ['👍 counts as thanks', q(0).reaction === 'thanks']] },
+    'Typos ("shud i tke creatin")': { about: 'Questions full of typos are still matched and graded fairly.',
+      expect: (q) => [['Creatine question is answered with no Check pairing tag', q(0).answerIds.join() === 'm2' && !q(0).flags.includes('check-pairing')],
+        ['Creatine answer scores 70 or more', q(0).score >= 70],
+        ['"how mch protien" is matched to the protein answer', q(2).answerIds.join() === 'm4' && !q(2).flags.includes('check-pairing')]] },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
@@ -325,7 +427,8 @@
   const BAND = { great:'var(--great)', good:'var(--good)', weak:'var(--weak)', poor:'var(--poor)' };
   const RED = new Set(['unsafe-advice','rude','pain-ignored']);
   const FLAG_WORDS = { 'late':'Late', 'missed-part':'Missed part', 'pain-ignored':'Pain ignored', 'unsafe-advice':'Unsafe advice',
-    'rude':'Rude', 'dismissive':'Dismissive', 'client-confused':'Client confused', 'asked-again':'Asked again', 'check-pairing':'Check pairing' };
+    'rude':'Rude', 'dismissive':'Dismissive', 'client-confused':'Client confused', 'asked-again':'Asked again', 'check-pairing':'Check pairing',
+    'asked-back':'Coach asked back first' };
   const when = (ms) => { const d = Math.floor((ms - start) / (24*H)) + 1; const t = new Date(ms);
     return 'Day ' + d + ', ' + String(t.getUTCHours()).padStart(2,'0') + ':' + String(t.getUTCMinutes()).padStart(2,'0'); };
   const dur = (ms) => ms < H ? Math.round(ms / MIN) + ' min' : ms < 48*H ? (Math.round(ms / H * 10) / 10) + ' h' : (Math.round(ms / (24*H) * 10) / 10) + ' days';
@@ -382,7 +485,7 @@
     $('summary').innerHTML = stat(s.questions, 'questions') + stat(s.answered + ' / ' + s.questions, 'answered')
       + stat(s.averageScore, 'average score' + (s.toCheck ? ' (' + s.toCheck + ' guess' + (s.toCheck > 1 ? 'es' : '') + ' left out)' : '')) + stat(s.redFlags, 'red flags')
       + stat(s.onTimePercent == null ? null : s.onTimePercent + '%', 'on time') + stat(s.medianWaitHours == null ? null : s.medianWaitHours + ' h', 'median wait')
-      + stat(s.waitingNow, 'waiting now') + stat(s.overdueNow, 'overdue now');
+      + stat(s.waitingNow, 'waiting now') + stat(s.overdueNow, 'overdue now') + (s.waitingOnClient ? stat(s.waitingOnClient, 'waiting on client') : '');
 
     // Questions list
     const list = sortAsks(res.asks, $('order').value);
@@ -391,6 +494,7 @@
       const right = a.status === 'answered'
         ? '<div class="score" style="color:' + c + '">' + a.score + '<div class="band">' + a.band + '</div></div>'
         : a.status === 'closed' ? '<div class="score muted" style="font-size:14px">CLOSED BY CLIENT<div class="band">after ' + dur(a.waitMs) + '</div></div>'
+        : a.status === 'asked-back' ? '<div class="score muted" style="font-size:14px">WAITING ON CLIENT<div class="band">coach asked back ' + dur(a.waitMs) + ' ago</div></div>'
         : '<div class="score" style="color:' + c + ';font-size:14px">' + (a.status === 'overdue' ? 'OVERDUE' : 'WAITING') + '<div class="band muted">' + dur(a.waitMs) + '</div></div>';
       let body = '';
       if (a.status === 'answered') {
