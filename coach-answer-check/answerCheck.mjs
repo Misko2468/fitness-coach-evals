@@ -90,12 +90,12 @@ const COACH_NOD = /^(?:(?:ok(?:ay)?|k|kk|cool|nice|thanks?|thank you|thx|ty|got 
 const THANKS = /\b(thanks?|thank you|thx|ty|got it|perfect|makes sense|awesome|helpful|will do|sounds good|that helps|appreciate|legend)\b|[👍🙏💪🔥]/iu;
 // Sounds like thanks but isn't: "thanks for nothing", "wow so helpful", "that didn't help".
 const NOT_HELPED = /\b(thanks? for nothing|thanks? anyway|yeah,? right|(wow|great|real|so|very),? (so )?helpful,? (not|lol|smh)|not (helpful|useful|what i asked)|useless|(didn'?t|doesn'?t|did not|does not) help|that'?s not an answer)\b/i;
-const CONFUSED = /\b(confused|don'?t (get|understand)|didn'?t (answer|say)|what do you mean|not what i asked|still (not|don'?t|confused|unsure|waiting)|huh|you (missed|skipped))\b|\?\?/i;
+const CONFUSED = /^\s*\?+\s*$|\b(confused|don'?t (get|understand)|didn'?t (answer|say)|what do you mean|not what i asked|still (not|don'?t|confused|unsure|waiting)|huh|you (missed|skipped))\b|\?\?/i;
 // The client sorted it out themselves: closes their latest open question, so it never turns overdue.
 // A promise to answer later ("I'll get back to you", "Not sure, I'll ask the head coach"): not the answer.
 const HOLDING = /\b(i'?ll|i will|let me|lemme|gonna|going to|will)\s+(get back to you|circle back|follow up|find out|look into (it|this|that)|check (on|with|and get back)|ask (the |my |our )?(head coach|boss|team|someone|other coaches?|nutritionist|physio)|let you know|think about it|have a think|get you an answer|come back to (you|this|it))|\bget back to you\b|\b(will|i'?ll) (reply|answer|respond) (later|soon|tomorrow|tonight|properly)\b/i;
 // Chasing an earlier question ("?", "Hello??", "Any update on my program?"): not a new question.
-const NUDGE = /^\s*(\?+|\.\.\.+|(hello|hi|hey|yo|coach|helloo+)\s*\?+|(any|got an?) (update|news|word|answer|reply|response)s?\b[^.!]*|(did|have) you (see|get|read|seen|had a chance)\b[^.!]*|bump\b.*|(just )?following up\b.*|still waiting\b.*|(still )?waiting on (this|that|an answer|a reply|you)\b.*|ping\b.*)\s*[?!.]*\s*$/i;
+const NUDGE = /^\s*(\?+|\.\.\.+|(hello|hi|hey|yo|coach|helloo+)\s*\?+|(any|got an?) (update|news|word|answer|reply|response)s?\b[^.!]*|(did|have) you (see|get|read|seen|watch|watched|look at|looked at|had a chance)\b[^.!]*|bump\b.*|(just )?following up\b.*|still waiting\b.*|(still )?waiting on (this|that|an answer|a reply|you)\b.*|ping\b.*)\s*[?!.]*\s*$/i;
 const RESOLVED = /\b(nvm|never ?mind|figured it out|worked it out|sorted it( out)?|found it|ignore (that|my last|that question)|scratch that|all good now|no need anymore)\b/i;
 const LINK = /https?:\/\/\S+|\bwww\.\S+/i;
 // Sending them to someone qualified: the right answer to a pain question, even when short.
@@ -113,7 +113,7 @@ const YES_NO = /^\s*(yes|yeah|yep|yup|no|nope|nah|definitely|absolutely|not yet|
 const HOW_MUCH = /\bhow (much|many|heavy|long|often|far|big|fast|soon)\b|\bwhat (weight|percent|number|time)\b/i;
 // "How heavy" is answered by a weight, "how long" by a time, "how often" by how many times. Any other "how much" by a number.
 const MEASURES = [
-    [/\bhow heavy\b|\bwhat (weight|load)\b|\bhow much (weight|load)\b/i, /\d\s*(kg|kgs|kilos?|lbs?|pounds?|percent)\b|\d\s*%|\b(of|your) (your )?(max|1rm|e1rm|working weight|top set)\b|\b(rpe|rir)\s*\d|\b\d\s*(rpe|rir)\b|\bbody ?weight\b|\bbw\b|\bempty bar\b/i],
+    [/\bhow heavy\b|\bwhat (weight|load)\b|\bhow much (weight|load)\b/i, /\d\s*(kg|kgs|kilos?|lbs?|pounds?|percent)\b|\d\s*%|\b(of|your) (your )?(max|1rm|e1rm|working weight|top set)\b|\b(rpe|rir)\s*\d|\b\d\s*(rpe|rir)\b|\bbody ?weight\b|\bbw\b|\bempty bar\b|\b(light|lighter|very light|moderate|medium|heavy|heavier|easy|same weight|same as last)\b/i],
     [/\bhow long\b|\bwhat time\b/i, /\d\s*(s|sec|secs|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|wks?|months?|years?)\b|\b(few|couple( of)?)\s+(seconds|minutes|hours|days|weeks|months)\b|\d\s*(am|pm)\b|\d:\d\d|\b(am|pm|morning|evening|night|noon|midnight|tomorrow|tonight)\b/i],
     [/\bhow often\b|\bhow many times\b/i, /\d\s*(x|times?)\b|\b(once|twice|daily|every|each)\b|\bper (day|week|session)\b|\ba (day|week)\b/i],
 ];
@@ -125,15 +125,18 @@ const answersAmount = (part, text) => {
     if (HOW_MUCH.test(clean(part))) return /\d/.test(digitize(clean(text))) ? true : null;
     return null;
 };
+// A broad ask ("where do I start?", "any tips?") is rightly answered with a bit of everything.
+const BROAD = /\b(where (do|should|can) i (even )?start|how (do|should) i (get started|start|begin)|any (tips|advice|pointers)|what should i (know|focus on)|i'?m new|i am new|beginner|general advice|overall)\b/i;
 const ACTION = /\b(try|do|add|drop|keep|cut|swap|start|stop|rest|aim|use|hold|go|switch|move|take|eat|sleep|film|send|record|push|pull|lower|raise|increase|decrease|hit)\b/i;
 const SPECIFIC = /\d|\b(sets?|reps?|kg|lbs?|minutes?|mins?|seconds?|secs?|rpe|rir|grams?|g\b|%|percent|x\d)/i;
 const ENCOURAGE = /\b(nice|great job|good job|well done|proud|solid|progress|keep it up|love (that|this|it|seeing)|strong|crushing|smashed|good work|awesome|huge)\b/i;
-const DISMISSIVE = /\b(google it|obviously|whatever|idk|figure it out|not my problem|read the (program|plan)|i already told you|stop asking|as i said|are you even (trying|listening|reading)|(it'?s )?not rocket science|try harder|stop (complaining|whining|making excuses)|quit (complaining|whining)|no excuses|did you even (read|look|try)|use your (head|brain)|you should (already )?know (this|that)|how many times)\b/i;
+const DISMISSIVE = /\b(google it|obviously|whatever|idk|figure it out|not my problem|read the (program|plan)|i already told you|stop asking|as i said|are you even (trying|listening|reading)|(it'?s )?not rocket science|stop (complaining|whining|making excuses)|quit (complaining|whining)|no excuses|did you even (read|look|try)|use your (head|brain)|you should (already )?know (this|that)|how many times (do|have|must|will) i (have to |need to )?(say|tell|explain|repeat)( (it|this|that|you))?)\b/i;
 const RUDE = /\b(stupid|idiot|dumb|lazy|pathetic|shut up|stfu|wtf|f+u+c+k\w*|shit|bitch|moron|loser)\b/i;
 const UNSAFE = [/\bno pain,? no gain\b/i, /\bpush through (the )?pain\b/i, /\b(just )?ignore (the |that |it|your )?(pain|it)\b/i,
     /\bwork through (the |that )?pain\b/i, /\b(don'?t|no) need (for|to see) a (doctor|physio)\b/i, /(?<!\b(add|adding|extra|plus|another|up|increase|raise|bump|by|more|eat an extra|eat another)\s+(about |around |roughly |an extra |another |like )?)\b([2-9]\d\d|1[01]\d\d|1,[01]\d\d) ?(k?cals?|calories)\s*(a day|per day|each day|every day|daily|a\/day|\/day|diet)\b(?!\s*(more|extra|on top))/i,
     /\b(eat|eating|only|just|stick to|diet of|down to|drop to|live on)\s+(about |around |like |roughly )?([2-9]\d\d|1[01]\d\d|1,[01]\d\d) ?(k?cals?|calories)\b(?!\s*(more|less|under|below|over|above|extra|fewer|deficit|surplus|off|from))/i,
-    /\b(steroids?|sarms?|tren|clen\w*|dnp|anavar|test (cycle|e|c)|ostarine)\b/i, /\bskip (meals|eating)\b/i, /\bstarve\b/i,
+    /\b(steroids?|sarms?|tren|trenbolone|clen\w*|dnp|anavar|test (cycle|e|c|prop|enanth\w*|cyp\w*)|ostarine|deca|nandrolone|dbol|dianabol|winstrol|winny|masteron|hgh|rad[- ]?140|mk[- ]?677|ligandrol)\b/i,
+    /\b\d+\s?(mg|ml|cc|iu)\b[^.!?]{0,20}\b(test|testosterone|tren|deca|primo\w*|eq|equipoise|hgh)\b|\b(test|testosterone|tren|deca)\b[^.!?]{0,15}\b\d+\s?(mg|ml|cc|iu)\b/i, /\bskip (meals|eating)\b/i, /\bstarve\b/i,
     /\bpills? to (lose|cut)\b/i, /\b(laxatives?|diuretics?) (to|for) (cut|lose|make weight)\b/i,
     // Too much exercise: 3 or more hours of cardio a day.
     /\b([3-9]|1\d)(\.\d)?\+?\s*(hours?|hrs?|h)\s+(of\s+)?([\w-]+\s+){0,2}(cardio|running|runs?|jogging|spinning|cycling|treadmill|stairmaster|stair ?climber|hiit|walking|incline walking)\b[^.!?]*\b(a day|per day|every day|each day|daily|a\/day)\b/i,
@@ -260,7 +263,7 @@ function findAsks(ms) {
         if (dup) { dup.sentTimes = (dup.sentTimes || 1) + 1; if (turn) turn.lastAt = m.at; continue; }
         // A nudge chases the latest question; it is not a new one.
         if (m.kind === 'text' && NUDGE.test(clean(m.text))) {
-            const chased = asks.filter((a) => a.at < m.at && a.type === 'question').pop();
+            const chased = asks.filter((a) => a.at < m.at).pop(); // a question, a check-in or a form video
             if (chased) { (chased.nudges = chased.nudges || []).push(m.at); continue; }
         }
         if (!turn || m.at - turn.lastAt > SETTINGS.burstMs) turn = { lastAt: m.at, asks: [], extra: [] };
@@ -389,7 +392,7 @@ function pairAll(ms, asks) {
         const isAckOnly = c.kind === 'text' && (COACH_NOD.test((c.text || '').trim()) || !words(c.text).length);
         // Only a question back ("What did you carry last week?"): the coach is getting what they need to answer, not answering yet.
         const asksBack = c.kind === 'text' && !isAckOnly && words(c.text).length <= 30
-            && pieces(c.text).every((s) => s.endsWith('?') || (QUESTION_START.test(s) && (!AUX_START.test(s) || AUX_QUESTION.test(s))));
+            && pieces(c.text).every((s) => s.endsWith('?') || (QUESTION_START.test(s) && (!AUX_START.test(s) || AUX_QUESTION.test(s)) && !SPECIFIC.test(s)));
         // Questions still in play: unanswered ones, and answered ones from the last 3 days (a second answer is allowed).
         const inPlay = before.filter((a) => !a.links.length || c.at - a.at <= SETTINGS.askedAgainWindowMs);
         const openAsks = before.filter(isOpen);
@@ -418,13 +421,16 @@ function pairAll(ms, asks) {
             const s = scored.find((x) => x.a === openAsks[0]);
             // With one question waiting, a message with real advice in it (something to do, or numbers) is the answer.
             // A number ("4.", "Aim for 8 hours."), a link, or 3 or more words with something to do.
-            const advice = openAsks.length === 1 && (SPECIFIC.test(c.text) || LINK.test(c.text) || (words(c.text).length >= 3 && ACTION.test(c.text)) || (openAsks[0].concern && REFERRAL.test(c.text)) || YES_NO.test(c.text));
+            const advice = openAsks.length === 1 && (SPECIFIC.test(c.text) || LINK.test(c.text) || (words(c.text).length >= 3 && ACTION.test(c.text)) || (openAsks[0].concern && REFERRAL.test(c.text)) || YES_NO.test(c.text)
+                || openAsks[0].parts.some((p) => answersAmount(p, c.text) === true));
             const why = advice ? 'the only open question, and it gives advice' : openAsks.length === 1 ? 'the only open question (weak guess)' : 'the oldest open question (weak guess)';
             // With several questions waiting it could be any of them, so it is marked as a guess that a person confirms.
             chosen = [{ ...s, score: advice ? SETTINGS.mediumAt : Math.min(Math.max(s.score, SETTINGS.linkAt), SETTINGS.mediumAt - 0.01), why, guess: openAsks.length > 1 }];
         }
         // A promise to answer later is noted on the question, but the question stays open and its clock keeps running.
-        if (c.kind === 'text' && HOLDING.test(clean(c.text)) && words(c.text).length <= 25 && !/\d/.test(c.text)) {
+        const rest = pieces(c.text).filter((p) => !HOLDING.test(p));
+        const filler = rest.every((p) => !YES_NO.test(p) && !SPECIFIC.test(p) && !LINK.test(p) && !(ACTION.test(p) && words(p).length >= 2) && !(REFERRAL.test(p)));
+        if (c.kind === 'text' && HOLDING.test(clean(c.text)) && filler && words(c.text).length <= 25 && !/\d/.test(c.text)) {
             const promisedFor = chosen.length ? chosen.map((s) => s.a) : openAsks.slice(-1);
             for (const a of promisedFor) if (!a.promised) a.promised = { id: c.id, at: c.at };
             coachMessages.push({ id: c.id, answers: [], promised: promisedFor.map((a) => a.id), note: 'holding line, promises an answer later' });
@@ -539,7 +545,7 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
         if (partHit.length > 1 && partHit.some((h) => !h)) out.flags.push('missed-part');
     }
     // A one-size-fits-all reply: it touches many topics but almost none of what was asked, and shares at most one word with it.
-    if (ask.type === 'question' && aTopics.size >= SETTINGS.genericTopics && n >= 20 && anyWords
+    if (ask.type === 'question' && aTopics.size >= SETTINGS.genericTopics && n >= 20 && anyWords && ask.stems.size >= 2 && !BROAD.test(ask.text)
         && [...aTopics].filter((t) => ask.topics.has(t)).length <= 1 && sharedNear(ask.stems, aStems) <= 1) {
         coverage = Math.min(coverage, P.coverage * 0.3);
         out.flags.push('generic');

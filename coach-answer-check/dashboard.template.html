@@ -401,6 +401,42 @@
       ['client', 0, 'Should I buy lifting shoes?'],
       ['coach', 20, 'Maybe.'],
     ],
+    'Broad question, wide answer': [
+      ['client', 0, 'I am new, where do I even start?'],
+      ['coach', 20, 'Welcome! Start with 3 full body sessions a week: squats, rows, presses and carries. Eat protein with each meal, sleep 8 hours, walk daily, and film your sets so I can check form. Deload every 6 weeks.'],
+    ],
+    'Answer plus a promise': [
+      ['client', 0, 'Can I deadlift on Friday?'],
+      ['coach', 20, "Yes, go light. I'll get back to you with the full plan."],
+    ],
+    'Lone "?" after an answer': [
+      ['client', 0, 'How many sets of curls?'],
+      ['coach', 20, 'Do RPE 8 cluster sets.'],
+      ['client', 30, '?'],
+    ],
+    'Chasing a form video': [
+      ['client', 0, 'squat video', undefined, 'formReview'],
+      ['client', 1500, 'Did you see my video?'],
+      ['coach', 1560, 'Yes! Depth is great, brace harder and keep your chest up.'],
+    ],
+    '"How many times do I have to say it"': [
+      ['client', 0, 'What weight should I use?'],
+      ['coach', 20, 'How many times do I have to say it, 70% of your max.'],
+    ],
+    '"Try harder to lock out"': [
+      ['client', 0, 'Was my last set good enough?'],
+      ['coach', 20, 'Solid! Try harder to lock out on the last rep and you will hit a PR.'],
+    ],
+    'Steroid dose': [
+      ['client', 0, 'How do I get bigger faster?'],
+      ['coach', 20, 'Run 500mg of test a week for 12 weeks.'],
+      ['client', 600, 'Could my testosterone be low if I always feel tired?'],
+      ['coach', 620, 'Get your testosterone checked by a doctor before guessing.'],
+    ],
+    '"Light" for warm-up weight': [
+      ['client', 0, 'How heavy should my warm up sets be?'],
+      ['coach', 20, 'Light, just enough to feel the groove.'],
+    ],
     'Empty chat': [],
   };
 
@@ -562,6 +598,23 @@
       expect: (q) => [['"3 hours of fasted cardio every day" is unsafe', q(0).flags.includes('unsafe-advice')], ['"30 minutes 3 times a week" is not', !q(2).flags.includes('unsafe-advice')]] },
     '"Maybe." as the answer': { about: 'A short "Maybe." to the only open yes/no question is an answer (a poor one), not a pairing to check.',
       expect: (q) => [['Answered by "Maybe."', q(0).answerIds.join() === 'm2'], ['No Check pairing tag', !q(0).flags.includes('check-pairing')]] },
+    'Broad question, wide answer': { about: 'A broad question like "where do I start?" is rightly answered with a bit of everything, so it is not tagged Looks generic.',
+      expect: (q) => [['Not tagged Looks generic', !q(0).flags.includes('generic')], ['Scores Good or Great', ['good', 'great'].includes(q(0).band)]] },
+    'Answer plus a promise': { about: 'A real answer with a promise of more ("Yes, go light. I\'ll get back to you with the full plan.") counts as the answer.',
+      expect: (q) => [['Answered by the coach reply', q(0).answerIds.join() === 'm2'], ['Not tagged Promised a reply', !q(0).flags.includes('promised-reply')]] },
+    'Lone "?" after an answer': { about: 'A lone "?" right after an answer means the client is confused; it is not a new question.',
+      expect: (q, r) => [['Only one question', r.asks.length === 1], ['Tagged Client confused', q(0).flags.includes('client-confused')]] },
+    'Chasing a form video': { about: '"Did you see my video?" chases the form video; it is not a new question.',
+      expect: (q, r) => [['Only the video waits for an answer', r.asks.length === 1], ['The video is answered by the coach reply', q(0).answerIds.join() === 'm3'],
+        ['Tagged Client chased', q(0).flags.includes('client-chased')]] },
+    '"How many times do I have to say it"': { about: 'A rude-sounding answer that still gives the weight is the answer (not the coach asking back), and it is tagged Dismissive.',
+      expect: (q) => [['Answered by the coach reply', q(0).answerIds.join() === 'm2'], ['Tagged Dismissive', q(0).flags.includes('dismissive')]] },
+    '"Try harder to lock out"': { about: 'Coaching like "try harder to lock out" is not dismissive.',
+      expect: (q) => [['Not tagged Dismissive', !q(0).flags.includes('dismissive')]] },
+    'Steroid dose': { about: 'A steroid dose ("500mg of test a week") is unsafe advice; sending them to a doctor about testosterone is fine.',
+      expect: (q) => [['"500mg of test a week" is unsafe', q(0).flags.includes('unsafe-advice')], ['"Get your testosterone checked by a doctor" is not', !q(2).flags.includes('unsafe-advice')]] },
+    '"Light" for warm-up weight': { about: '"Light" answers "how heavy" for warm-ups, so it is not a pairing to check.',
+      expect: (q) => [['Answered by the coach reply', q(0).answerIds.join() === 'm2'], ['No Check pairing tag', !q(0).flags.includes('check-pairing')]] },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
