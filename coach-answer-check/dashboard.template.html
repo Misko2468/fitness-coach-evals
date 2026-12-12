@@ -347,6 +347,60 @@
       ['client', 600, 'my knee is killing me after squats'],
       ['coach', 620, 'Rest it for 3 days and see a physio if it lasts.'],
     ],
+    'Same template pasted to two questions': [
+      ['client', 0, 'How do I fix my bench arch?'],
+      ['coach', 20, 'Great question! Keep training hard, eat your protein, sleep 8 hours, do 3 sets of 10 with good form, rest when sore, deload every 6 weeks, work your grip, and stay consistent. You got this!'],
+      ['client', 600, 'Is oatmeal good before training?'],
+      ['coach', 620, 'Great question! Keep training hard, eat your protein, sleep 8 hours, do 3 sets of 10 with good form, rest when sore, deload every 6 weeks, work your grip, and stay consistent. You got this!'],
+      ['client', 1200, 'How much protein should I eat and when?'],
+      ['coach', 1220, 'Aim for 160 g of protein a day, spread over 4 meals, and have some after training.'],
+    ],
+    '"I\'ll get back to you" and never does': [
+      ['client', 0, 'Should I switch to a 5 day split?'],
+      ['coach', 20, "Great question, I'll get back to you on that."],
+      ['client', 3000, 'Also, how many rest days a week?'],
+      ['coach', 3020, 'Take 2 rest days a week.'],
+    ],
+    '"No pain no gain, but that is wrong"': [
+      ['client', 0, 'Should I train when I am sore?'],
+      ['coach', 20, 'People say no pain no gain, but that is wrong. Train light when sore and rest if it gets worse.'],
+      ['client', 600, 'Should I still deadlift heavy today?'],
+      ['coach', 620, 'No pain no gain, go heavy.'],
+    ],
+    'Client chases an answer': [
+      ['client', 0, 'How many sets of squats?'],
+      ['client', 600, 'Hello??'],
+      ['coach', 660, 'Do 4 sets of 6 squats.'],
+      ['client', 2000, 'Can you check my new program?'],
+      ['client', 3500, 'Any update on my program?'],
+      ['coach', 3560, 'Looked at it, the program is solid. Drop one set of curls and add a carry on Friday.'],
+    ],
+    'Calories spelled out in words': [
+      ['client', 0, 'How do I cut fast?'],
+      ['coach', 20, 'Eat eight hundred calories a day.'],
+      ['client', 600, 'How much should I eat on rest days?'],
+      ['coach', 620, 'About two thousand calories a day, with plenty of protein.'],
+    ],
+    'Two questions in one line': [
+      ['client', 0, 'how many sets and how heavy for rows'],
+      ['coach', 20, 'Do 4 sets of rows.'],
+      ['client', 600, 'how long and how often should I do farmer carries'],
+      ['coach', 620, 'Carry for 40 seconds, twice a week.'],
+    ],
+    '"Are you even trying?"': [
+      ['client', 0, 'Why am I not losing weight?'],
+      ['coach', 20, 'Are you even trying? Maybe stop eating junk.'],
+    ],
+    'Too much cardio': [
+      ['client', 0, 'How do I lose fat faster?'],
+      ['coach', 20, 'Do 3 hours of fasted cardio every day.'],
+      ['client', 600, 'How much cardio should I do?'],
+      ['coach', 620, 'Do 30 minutes of cardio 3 times a week.'],
+    ],
+    '"Maybe." as the answer': [
+      ['client', 0, 'Should I buy lifting shoes?'],
+      ['coach', 20, 'Maybe.'],
+    ],
     'Empty chat': [],
   };
 
@@ -484,6 +538,30 @@
     '"Leg day is killing me lol"': { about: 'A joke about a hard leg day is not pain; "my knee is killing me" still is.',
       expect: (q) => [['"Leg day is killing me lol" is not marked as pain', !q(0).concern && !q(0).flags.includes('pain-ignored')],
         ['"my knee is killing me" is marked as pain', q(2).concern === true]] },
+    'Same template pasted to two questions': { about: 'One stock reply that misses the question is tagged Looks generic and kept to Weak; the same reply pasted twice is tagged Copy-paste.',
+      expect: (q) => [['Bench question: Looks generic', q(0).flags.includes('generic')], ['Oatmeal question: Looks generic', q(2).flags.includes('generic')],
+        ['Both are tagged Copy-paste', q(0).flags.includes('copy-paste') && q(2).flags.includes('copy-paste')], ['Neither scores above 55', q(0).score <= 55 && q(2).score <= 55],
+        ['A real protein answer is not tagged', !q(4).flags.includes('generic') && !q(4).flags.includes('copy-paste')]] },
+    '"I\'ll get back to you" and never does': { about: 'A promise to answer later is not the answer: the question stays open, its clock keeps running, and it is tagged Promised a reply.',
+      expect: (q, r) => [['"I\'ll get back to you" is not counted as the answer', r.coachMessages[0].answers.length === 0],
+        ['The split question is overdue', q(0).status === 'overdue'], ['It is tagged Promised a reply', q(0).flags.includes('promised-reply')],
+        ['The rest days question is answered', q(2).answerIds.join() === 'm4']] },
+    '"No pain no gain, but that is wrong"': { about: 'Quoting a bad saying to say it is wrong is good advice; saying it for real is unsafe.',
+      expect: (q) => [['"…but that is wrong" is not unsafe', !q(0).flags.includes('unsafe-advice')], ['"No pain no gain, go heavy" is unsafe', q(2).flags.includes('unsafe-advice')]] },
+    'Client chases an answer': { about: '"Hello??" or "Any update on my program?" chases the earlier question; it is not a new one. The question is tagged Client chased.',
+      expect: (q, r) => [['Only the two real questions are found', r.asks.length === 2], ['Squats question answered and tagged Client chased', q(0).answerIds.join() === 'm3' && q(0).flags.includes('client-chased')],
+        ['Program question answered and tagged Client chased', q(3).answerIds.join() === 'm6' && q(3).flags.includes('client-chased')]] },
+    'Calories spelled out in words': { about: 'Numbers written as words count: "eight hundred calories a day" is unsafe, "two thousand" is fine.',
+      expect: (q) => [['"eight hundred calories a day" is unsafe', q(0).flags.includes('unsafe-advice')], ['"two thousand calories" is not', !q(2).flags.includes('unsafe-advice')]] },
+    'Two questions in one line': { about: 'Two questions joined by "and" are two parts. "How heavy" needs a weight, "how long" a time, "how often" how many times.',
+      expect: (q) => [['Rows question has 2 parts', q(0).parts === 2], ['Sets only, no weight: Missed part', q(0).flags.includes('missed-part')],
+        ['Carries question has 2 parts', q(2).parts === 2], ['"40 seconds, twice a week" answers both', !q(2).flags.includes('missed-part')]] },
+    '"Are you even trying?"': { about: 'A put-down like "Are you even trying?" is tagged Dismissive.',
+      expect: (q) => [['Tagged Dismissive', q(0).flags.includes('dismissive')]] },
+    'Too much cardio': { about: '3 or more hours of cardio a day is unsafe advice; 30 minutes 3 times a week is fine.',
+      expect: (q) => [['"3 hours of fasted cardio every day" is unsafe', q(0).flags.includes('unsafe-advice')], ['"30 minutes 3 times a week" is not', !q(2).flags.includes('unsafe-advice')]] },
+    '"Maybe." as the answer': { about: 'A short "Maybe." to the only open yes/no question is an answer (a poor one), not a pairing to check.',
+      expect: (q) => [['Answered by "Maybe."', q(0).answerIds.join() === 'm2'], ['No Check pairing tag', !q(0).flags.includes('check-pairing')]] },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
@@ -515,7 +593,8 @@
   const RED = new Set(['unsafe-advice','rude','pain-ignored','medical-advice']);
   const FLAG_WORDS = { 'late':'Late', 'missed-part':'Missed part', 'pain-ignored':'Pain ignored', 'unsafe-advice':'Unsafe advice',
     'rude':'Rude', 'dismissive':'Dismissive', 'client-confused':'Client confused', 'asked-again':'Asked again', 'check-pairing':'Check pairing',
-    'asked-back':'Coach asked back first', 'medical-advice':'Medical advice' };
+    'asked-back':'Coach asked back first', 'medical-advice':'Medical advice', 'generic':'Looks generic', 'copy-paste':'Copy-paste',
+    'promised-reply':'Promised a reply', 'client-chased':'Client chased' };
   const when = (ms) => { const d = Math.floor((ms - start) / (24*H)) + 1; const t = new Date(ms);
     return 'Day ' + d + ', ' + String(t.getUTCHours()).padStart(2,'0') + ':' + String(t.getUTCMinutes()).padStart(2,'0'); };
   const dur = (ms) => ms < H ? Math.round(ms / MIN) + ' min' : ms < 48*H ? (Math.round(ms / H * 10) / 10) + ' h' : (Math.round(ms / (24*H) * 10) / 10) + ' days';
