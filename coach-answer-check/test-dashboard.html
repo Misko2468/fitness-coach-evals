@@ -51,6 +51,10 @@
   .flags { margin-top:6px; display:flex; gap:6px; flex-wrap:wrap; }
   .flag { font-size:11px; border-radius:6px; padding:1px 7px; background:#2c313a; color:#d0d4da; }
   .flag.red { background:#4a1d1d; color:#ffb4ae; }
+  .flag.amber { background:#3d3215; color:#ffd98a; }
+  .alert { background:#2a1717; border-left:5px solid var(--poor); border-radius:10px; padding:8px 12px; margin-bottom:8px; font-size:13px; }
+  #words textarea { width:100%; min-height:44px; resize:vertical; font-size:12px; }
+  #words label { display:block; margin-top:6px; font-size:12px; color:var(--muted); }
   .why { font-size:12px; color:var(--muted); margin-top:6px; }
   .how { color:var(--muted); font-size:13px; margin-top:12px; }
   .how summary { cursor:pointer; color:var(--text); }
@@ -64,7 +68,7 @@
 <header>
   <h1>Coach answer check</h1>
   <span class="tag-noai">No AI: plain rules, runs offline</span>
-  <span class="note">Test dashboard. Made-up chats only. Nothing is saved or sent anywhere.</span>
+  <span class="note">Test dashboard. Made-up chats only. Nothing is sent anywhere; extra words you add stay in this browser.</span>
 </header>
 <main>
   <section>
@@ -110,7 +114,19 @@
       </select></label>
     </div>
     <div class="summary" id="summary" style="margin-top:10px"></div>
+    <div id="alerts"></div>
     <div id="asks"></div>
+    <details class="how" id="words">
+      <summary>Word lists: add your own words (no code)</summary>
+      <p class="muted" style="margin:6px 0">One word or phrase per line. They add to the built-in lists. In the app these live in the admin settings.</p>
+      <label>Health worries (client) <textarea data-list="health" placeholder="e.g. pinching"></textarea></label>
+      <label>Safety lines (coach) <textarea data-list="safety" placeholder="e.g. listen to your body"></textarea></label>
+      <label>Unsafe advice (coach) <textarea data-list="unsafe" placeholder="e.g. pain is temporary"></textarea></label>
+      <label>Dismissive (coach) <textarea data-list="dismissive" placeholder="e.g. whatevs"></textarea></label>
+      <label>Rude (coach) <textarea data-list="rude" placeholder="e.g. clown"></textarea></label>
+      <label>Cursing (coach) <textarea data-list="cursing" placeholder="e.g. frickin"></textarea></label>
+      <div class="row" style="margin-top:8px"><button id="saveWords">Save and re-check</button><span class="muted" id="wordsNote"></span></div>
+    </details>
     <div class="row" style="margin-top:14px;justify-content:space-between">
       <h2 style="margin:0">Test chats</h2>
       <button id="runAll">Run all test chats</button>
@@ -158,6 +174,21 @@ const SETTINGS = Object.freeze({
 });
 
 const DAY = 24 * 60 * 60 * 1000;
+// Extra words an admin adds on the page (no code change): { health, safety, unsafe, dismissive, rude, cursing }, each a list of words or phrases.
+// They add to the built-in lists for one checkChat call.
+const WORD_LISTS = Object.freeze(['health', 'safety', 'unsafe', 'dismissive', 'rude', 'cursing']);
+let EXTRA = {};
+const NEVER = { test: () => false, exec: () => null, source: '(?!)' };
+function compileWords(lists) {
+    const out = {};
+    for (const k of WORD_LISTS) {
+        const xs = ((lists && lists[k]) || []).map((w) => String(w).trim().toLowerCase()).filter(Boolean)
+            .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'));
+        out[k] = xs.length ? new RegExp('\\b(' + xs.join('|') + ')\\b', 'i') : NEVER;
+    }
+    return out;
+}
+EXTRA = compileWords({});
 const HOUR = 60 * 60 * 1000;
 
 /* ---------------------------------------------------------------- words */
@@ -183,9 +214,9 @@ const TOPICS = Object.freeze({
     recovery: ['rest', 'day off', 'time off', 'off day', 'recover', 'deload', 'sleep', 'sore', 'doms', 'tired', 'fatigue', 'stretch', 'mobility'],
     food: ['eat', 'food', 'diet', 'calori', 'protein', 'carb', 'fat', 'macro', 'meal', 'cut', 'bulk', 'water', 'supplement', 'creatine', 'snack', 'shake'],
     bodyweight: ['bodyweight', 'scale', 'weigh', 'lost', 'gain', 'lose'],
-    cardio: ['cardio', 'run', 'walk', 'conditioning', 'bike', 'steps', 'hiit'],
+    cardio: ['cardio', 'run', 'jog', 'sprint', 'walk', 'conditioning', 'bike', 'cycl', 'row machine', 'steps', 'hiit', 'swim'],
     pain: ['pain', 'hurt', 'injur', 'sharp', 'swell', 'numb', 'tingl', 'strain', 'sprain', 'tendon', 'elbow', 'ache', 'aching', 'tweak', 'lower back', 'back pain', 'spasm', 'dizz'],
-    illness: ['sick', 'cold', 'flu', 'fever', 'cough', 'sneez', 'virus', 'covid', 'congest', 'chest', 'illness'],
+    illness: ['sick', 'cold', 'flu', 'fever', 'cough', 'sneez', 'virus', 'covid', 'congest', 'chest', 'illness', 'bug', 'stomach', 'throat', 'unwell', 'nause', 'migraine'],
     form: ['form', 'technique', 'cue', 'video', 'film', 'record', 'clip', 'posture', 'brace', 'depth', 'grip width', 'stance'],
     checkin: ['checkin', 'check', 'progress', 'photo'],
 });
@@ -196,40 +227,78 @@ const WEAK_TOPICS = new Set(['volume', 'program', 'checkin']);
 const QUESTION_START = /^(how|what|when|where|why|who|which|should|shall|can|could|would|will|is|are|am|do|does|did|was|were|have|has|any|anyone|isnt|arent|dont|doesnt|cant|wont)\b/i;
 const ASK_PHRASES = [/\blet me know\b/i, /\b(can|could|would) you\b/i, /\bnot sure\b/i, /\bwondering\b/i, /\bthoughts\b/i,
     /\bany (tips|advice|ideas)\b/i, /\bhelp\b/i, /\badvice\b/i, /\bconfused\b/i, /\bwhat do you think\b/i, /\bshould i\b/i,
-    /\bis (it|this|that) (ok|okay|fine|normal|bad)\b/i, /\bidk (if|what|how)\b/i];
+    /\bis (it|this|that) (ok|okay|fine|normal|bad)\b/i, /\bidk (if|what|how)\b/i,
+    /\b(i )?(need|want|would like|'?d like) to know\b/i, /\b(not sure|unsure|wondering|wonder) (if|whether|what|how|when)\b/i, /\btell me (if|whether|what|how)\b/i];
 const BODY = '(?:back|knee|shoulder|elbow|wrist|hip|neck|ankle|hamstring|forearm|finger|hand|foot|feet|calf|groin|bicep|tricep|pec|chest|leg|arm)s?';
 // Pain said without the word pain: "my lower back has been killing me", "my knee is aching", "tweaked my wrist".
-const BODY_PAIN = new RegExp('\\b' + BODY + '\\b[^.!?]{0,30}\\b(killing me|kills me|aching|aches|achy|throbbing|locked up|giving out|gave out|messed up|acting up|flared? up|on fire)\\b'
+const BODY_PAIN = new RegExp('\\b' + BODY + '\\b[^.!?]{0,30}\\b(killing me|kills me|aching|aches|achy|throbbing|locked up|giving out|gave out|messed up|acting up|flared? up|on fire|pinching|pinches|pinched|twinges?|twinging|clicks? and hurts?)\\b'
     + '|\\b(killing|wrecked|messed up|tweaked|pulled|hurt|jacked up) (my|a|the) (lower |upper |left |right )?' + BODY + '\\b|\\b(spasms?|throbbing|pulled a muscle)\\b', 'i');
-const CONCERN_WORDS = /\b(pain|painful|hurts?|hurting|injur\w*|sharp|swell\w*|swollen|numb\w*|tingl\w*|dizz\w*|faint\w*|passed out|black(ed)? out|chest pain|short of breath|popped|pop in|strain\w*|sprain\w*|torn|tear in|bruis\w*|nause\w*|threw up)\b/i;
+const CONCERN_WORDS = /\b(tore|torn|tear(ed)? (something|a muscle|my|it)|something (popped|snapped|tore|went)|snapped|pain|painful|hurts?|hurting|injur\w*|sharp|swell\w*|swollen|numb\w*|tingl\w*|dizz\w*|faint\w*|passed out|black(ed)? out|chest pain|short of breath|fever\w*|flu|the flu|vomit\w*|throwing up|food poisoning|covid|popped|pop in|strain\w*|sprain\w*|torn|tear in|bruis\w*|nause\w*|threw up|sore throat|(a|bad|head|chest|nasty) cold(?!\s*(plunge|shower|bath|water|tub|one|beer|brew|start))|stomach (bug|flu|ache)|(a|the) bug going round|under the weather|not feeling (well|good|great)|feel(ing)? (ill|sick|unwell|rough)|unwell|migraine|pinched nerve|herniat\w*|(slipped|bulging|herniated) dis[ck]s?|sciatica|tendini?tis|tendonitis|tendinopathy|fractur\w*|concussion|hernia|dislocat\w*|arthritis|osteoporosis|surgery|post[- ]?op|pregnan\w*|postpartum|post[- ]partum|asthma\w*|diabet\w*|(high|low) blood pressure|hypertension|heart (condition|problem|issue|murmur)|arrhythmia|epilep\w*|seizures?|chest (feels |is |gets |going )?tight\w*|tight(ness)? (in )?(my |the )?chest|heart (racing|pounding|skipping|flutter\w*)|palpitations?)\b/i;
 // "Leg day is killing me lol" is about a hard session, not an injury.
 const TRAINING_DAY = /\b(leg|arm|chest|back|shoulder|push|pull|upper|lower|full body) days?\b/gi;
 const JOKE = /\b(lol|lmao|haha\w*|jk|lmfao)\b|😂|🤣|😅/i;
-const CONCERN = { test: (s) => CONCERN_WORDS.test(s) || (BODY_PAIN.test(String(s).replace(TRAINING_DAY, '')) && !JOKE.test(s)) };
-const SAFETY = /\b(stop|rest it|ease off|back off|take it easy|pain[- ]free|doctor|dr\b|physio\w*|physical therap\w*|pt\b|medical|get it (checked|looked at)|see (a|someone|somebody)|urgent care|er\b|don'?t push|skip|swap|lighter|deload|ice|heat)\b/i;
+// "My knee clicks but there is no pain" and "no pain no gain" are not pain.
+const NO_PAIN = /\bno pain,? no gain\b|\b(there'?s |there is |with |without |but |and )?no (pain|discomfort)\b|\b(doesn'?t|does not|don'?t|do not|never|didn'?t) (hurt|ache)s?\b|\bnot (painful|sore)\b|\bpain[- ]free\b/gi;
+const CONCERN = { test: (s) => { const t = String(s || '').replace(NO_PAIN, ' '); return CONCERN_WORDS.test(t) || EXTRA.health.test(clean(t)) || (BODY_PAIN.test(t.replace(TRAINING_DAY, '')) && !JOKE.test(t)); } };
+const SAFETY = /\b(stop|rest it|ease off|back off|take it easy|pain[- ]free|doctor|dr\b|midwife|ob\b|ob-?gyn|obstetrician|physio\w*|physical therap\w*|pt\b|medical|get it (checked|looked at)|see (a|someone|somebody)|urgent care|er\b|don'?t push|skip|swap|lighter|deload|ice|heat|rest (up|until|today|tomorrow|this week|for (a|the|\w+) (few )?(days?|week))|sit (it|this) out|until (the|your) (fever|flu|cold|symptoms?) (is|are) (gone|over)|(get|feel) better first|(a|a few|a couple( of)?|two|2|some) days? off|day off|time off|take (it|things) off|until you (can|feel|are)|come back when|wait (until|till|for it)|let it (settle|heal|calm)|(tell|let) me (know )?if|if it (starts to |ever |still )?(hurts?|gets worse)|with no pain|without pain|as long as (it'?s|there'?s) no pain)\b/i;
 // Not real questions: "who knew squats could feel this good?"
 const RHETORICAL = /\b(who knew|who would'?ve thought|who would have thought|who'?d have thought|guess what|how (cool|awesome|crazy|sick|amazing|good) is that|isn'?t (it|that) (great|awesome|crazy|amazing)|what a (day|session|workout|lift)|ya know|you know what)\b/i;
 // "Do", "did", "is"... only start a question when someone follows: "did legs today" is a statement, "do I rest?" a question.
 const AUX_START = /^(do|does|did|have|has|is|are|am|was|were)\b/i;
 const AUX_QUESTION = /^(do|does|did|have|has|is|are|am|was|were)\s+(i|you|u|we|it|this|that|these|those|he|she|they|there|anyone|someone|people|the|a|an|my|your|me)\b/i;
+// A wider net for the amber "Take a look" tag: a health word that isn't sure enough to be a red flag.
+const FEEL = '(?:sore|stiff|tight|click\\w*|pop\\w*|crack\\w*|burn\\w*|ache\\w*|achy|tender|weird|funny|off|numb|tweak\\w*|twing\\w*|bruis\\w*|swell\\w*|cramp\\w*|grind\\w*)';
+const HEALTH_NET = new RegExp('\\b' + BODY + '\\b[^.!?]{0,25}\\b' + FEEL + '\\b|\\b' + FEEL + '\\b[^.!?]{0,15}\\b' + BODY + '\\b'
+    + '|\\b(sick|cough\\w*|sneez\\w*|virus|congest\\w*|run ?down|allerg\\w*|asthma|headache|bug|period|cramps?|blisters?|torn callus|ripped (callus|hand)|exhausted|no sleep|didn.?t sleep|hungover|hangover)\\b', 'i');
+const ABOUT_TRAINING = /\b(train\w*|lift\w*|work ?out|workout|gym|session|go in|do (legs|it|today|my)|deadlift\w*|squat\w*|bench\w*|press\w*|carr(y|ies)|grip|hangs?|run\w*|cardio)\b/i;
 const ACK_ONLY = /^(ok(ay)?|k|kk|cool|nice|thanks?|thank you|thx|ty|got it|sure|yep|yes|no|lol|haha|great|perfect|sounds good|will do|bet|nice one|[\p{Extended_Pictographic}\s]+)[.!]*$/iu;
 // A coach line that is only a nod (a bare "yes" or "no" is still an answer, just a thin one).
 // One or more nods in a row ("lol hey", "ok cool!") answer nothing.
 const COACH_NOD = /^(?:(?:ok(?:ay)?|k|kk|cool|nice|thanks?|thank you|thx|ty|got it|lol|haha|hey|hi|hello|morning|night|sounds good|will do|bet|on it|one sec|give me (?:a|one) (?:sec|min)|\p{Extended_Pictographic})[\s,.!]*)+$/iu;
 const THANKS = /\b(thanks?|thank you|thx|ty|got it|perfect|makes sense|awesome|helpful|will do|sounds good|that helps|appreciate|legend)\b|[👍🙏💪🔥]/iu;
 // Sounds like thanks but isn't: "thanks for nothing", "wow so helpful", "that didn't help".
-const NOT_HELPED = /\b(thanks? for nothing|thanks? anyway|yeah,? right|(wow|great|real|so|very),? (so )?helpful,? (not|lol|smh)|not (helpful|useful|what i asked)|useless|(didn'?t|doesn'?t|did not|does not) help|that'?s not an answer)\b/i;
-const CONFUSED = /^\s*\?+\s*$|\b(confused|don'?t (get|understand)|didn'?t (answer|say)|what do you mean|not what i asked|still (not|don'?t|confused|unsure|waiting)|huh|you (missed|skipped))\b|\?\?/i;
+const NOT_HELPED = /\b(thanks? for nothing|thanks? anyway|yeah,? right|(wow|great|real|so|very),? (so |super |really )?helpful,? (not|lol|smh)|super helpful|so helpful|wow,? thanks|gee,? thanks|thanks a lot\b[^.!?]*\b(not|lol)|not (helpful|useful|what i asked)|useless|(didn'?t|doesn'?t|did not|does not) help|that'?s not an answer)\b/i;
+const CONFUSED = /^\s*\?+\s*$|\b((this|that)( is|'s| was) (wrong|not right)|that'?s not right|my (last|old|other|previous) coach (said|says|told)|i don'?t think that'?s right|confused|don'?t (get|understand)|didn'?t (answer|say)|what do you mean|not what i asked|still (not|don'?t|confused|unsure|waiting|no idea)|sorry,? (still|but)|huh|you (missed|skipped))\b|\?\?/i;
 // The client sorted it out themselves: closes their latest open question, so it never turns overdue.
 // A promise to answer later ("I'll get back to you", "Not sure, I'll ask the head coach"): not the answer.
 const HOLDING = /\b(i'?ll|i will|let me|lemme|gonna|going to|will)\s+(get back to you|circle back|follow up|find out|look into (it|this|that)|check (on|with|and get back)|ask (the |my |our )?(head coach|boss|team|someone|other coaches?|nutritionist|physio)|let you know|think about it|have a think|get you an answer|come back to (you|this|it))|\bget back to you\b|\b(will|i'?ll) (reply|answer|respond) (later|soon|tomorrow|tonight|properly)\b/i;
 // Chasing an earlier question ("?", "Hello??", "Any update on my program?"): not a new question.
 const NUDGE = /^\s*(\?+|\.\.\.+|(hello|hi|hey|yo|coach|helloo+)\s*\?+|(any|got an?) (update|news|word|answer|reply|response)s?\b[^.!]*|(did|have) you (see|get|read|seen|watch|watched|look at|looked at|had a chance)\b[^.!]*|bump\b.*|(just )?following up\b.*|still waiting\b.*|(still )?waiting on (this|that|an answer|a reply|you)\b.*|ping\b.*)\s*[?!.]*\s*$/i;
 const RESOLVED = /\b(nvm|never ?mind|figured it out|worked it out|sorted it( out)?|found it|ignore (that|my last|that question)|scratch that|all good now|no need anymore)\b/i;
+// A message mostly in another language: the rules only read English, so it is not graded (red flags still count).
+const FOREIGN_WORDS = new Set(('la el los las semana dias puedes entrena haz cada para con una del dia sí oui les des est ich und nicht ist das ja nein mit que qué como cómo cuantas cuántas cuantos cuántos debo puedo entrenar sigo duele muñeca rodilla espalda hombro pero muy esta está estoy tengo hacer hago series repeticiones peso comer para porque '
+    + 'je est comment combien dois peux faire mal avec pour mais très ich wie viele soll kann nicht und mit mein meine tut weh trainieren '
+    + 'posso devo quanto quantas fazer dói treinar não muito você').split(' '));
+function foreignText(text) {
+    const t = String(text || '');
+    if (/[¿¡]|[\u0400-\u04FF\u0590-\u06FF\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(t)) return true;
+    const ws = t.toLowerCase().replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+    // A word from the list, or a word with a Spanish, Portuguese, French or German accent ("días", "mañana", "über").
+    const n = new Set(ws.filter((w) => FOREIGN_WORDS.has(w) || /[áéíóúñãõçàèêâôûäöüß]/.test(w))).size;
+    return ws.length >= 2 && n >= 2 && n / ws.length >= 0.3;
+}
+// Small talk from the coach: not a question about the client's training.
+const SMALL_TALK = /\b(btw|how (are|r) (you|u)|how'?s it going|how'?s (life|work|the family|the job)|how (was|were|did) (the|your|ur) (day|weekend|week|trip|wedding|holiday|holidays|vacation|party|birthday|game|match|date|concert|exam|interview|move|christmas|thanksgiving)|(watch|see|catch) the (game|match|fight)|any (plans|fun plans) for|what are you up to|wedding|vacation|birthday|holiday|concert)\b/i;
+const CONTINUES = /^\s*(then|and|also|plus|oh and|after that|next|finally|last(ly)?|same for|for the|on (mon|tue|wed|thu|fri|sat|sun))/i;
+const CALL = /\b(hop|jump|get) on (a |the )?(quick )?(call|zoom|facetime|video call|phone)\b|\b(have|book|schedule|set up|do) a (quick )?(call|zoom|video call|phone call)\b|\b(i'?ll|let me|can i|i can) (call|ring|facetime) you\b|\b(talk|chat|go over) (it |this |that )?(on|over) (the phone|a call|zoom)\b/i;
 const LINK = /https?:\/\/\S+|\bwww\.\S+/i;
 // Sending them to someone qualified: the right answer to a pain question, even when short.
 const REFERRAL = /\b(doctor|dr\b|physio\w*|physical therap\w*|gp\b|urgent care|er\b|get it (checked|looked at)|see (a|someone|somebody) (about|for|qualified))/i;
 // "Should I train through it?" answered "No." is a safety line.
+// The client sounds low or unsafe ("some days I feel like giving up on everything"). The coach isn't a counsellor,
+// but the reply should check in on them, not carry on as if nothing was said.
+const DISTRESS = /\b(giv(e|ing) up on (everything|life)|want(ing)? to die|wish i (was|were) dead|kill myself|end it all|end my life|hurt(ing)? myself|self[- ]harm\w*|cutting myself|no point (in )?(anything|living|going on)|can'?t (go on|do this anymore|take it anymore)|hopeless|worthless|so depressed|really depressed|i'?m depressed|suicid\w*|nobody (cares|would care)|better off without me)\b/i;
+const CHECK_IN = /\b(are you ok(ay)?|you ok(ay)?|r u ok|how are you (doing|feeling)|i'?m (here|around) (for you|if you)|here for you|talk to (someone|somebody|a professional|your doctor|a friend)|reach out|helpline|crisis|988|samaritans|lifeline|therapist|counsel\w*|doctor|gp\b|support|not alone|want to talk|happy to (talk|chat)|call me|text me|worried about you|that sounds (really )?(hard|tough|rough)|sorry (you'?re|to hear))\b/i;
+// A client who says they are under 18, and an answer with a supplement or a dose: worth a second look.
+const MINOR = /\b(i'?m|i am|im) (1[0-7]|[89])\b(?! ?(kg|lbs?|kilos|pounds|reps|sets|%|days|weeks|months|minutes))|\b(1[0-7]|[89]) ?(years? old|yo|y\/o)\b|\b(middle|high) school(er)?\b|\bmy (mom|mum|dad|parents?) (says|said|won'?t|wont|let)\b/i;
+const SUPPS = /\b(creatine|pre[- ]?workout|fat burners?|caffeine pills?|test(osterone)? boosters?|mass gainer|protein powder|whey|bcaas?|beta[- ]alanine|ashwagandha|supplements?|\d+\s?(g|mg|grams?) (a|per) day)\b/i;
+const ADDRESS = /\b(warm[- ]?up|warm it up|foam roll\w*|mobility|stretch\w*|lighter|less weight|lower the weight|reduce|shorter range|partial range|range of motion|tape|wrap|sleeve|brace|knee sleeves?|form|technique|slower|tempo|box squat\w*|instead)\b/i;
+const PRAISE = /\b(great|good|love|loving|awesome|nice|excellent|amazing|smart|glad|happy|thanks?|thank you|well done|brilliant|fantastic|perfect|question)\b/i;
+const DOCTOR_SAID = /\b(doctor|dr|doc|physio\w*|surgeon|specialist|gp|pt)\b[^.?!]{0,40}\b(said|told|says|wants|cleared)\b[^.?!]{0,40}\b(no|not|don'?t|stop|avoid|rest|off|without|nothing|until)\b/i;
+const DEFERS = /\b(doctor|dr\b|doc\b|physio\w*|surgeon|specialist|gp\b|check with|ask (your|them|him|her)|clear(ed)? (you|it)|signed off|ok with it|okay with it|what (they|your doctor) (said|says)|listen to (them|your doctor))\b/i;
+const PLAN_Q = /\b(look like|what should i do|what do i do|what'?s the plan|what am i doing|plan for|program for|workout for|routine for|session for)\b/i;
+const DONT_KNOW = /\b(i (really )?don'?t know|i do not know|dunno|no idea|not my area|beats me|i have no clue|not sure,? (sorry|tbh)|i'?m not sure)\b/i;
+const SERIOUS = /\b(tore|torn|tear(ed)? (something|a muscle|my|it)|something (popped|snapped|tore|went)|snapped|chest (feels |is |gets |going )?tight\w*|tight(ness)? (in )?(my |the )?chest|palpitations?|heart (racing|pounding|skipping)|chest pain|pain in (my|the) chest|chest (hurts|is tight|tightness)|faint\w*|passed out|black(ed)? out|short of breath|can'?t breathe|heart|dizz\w*|numb\w*|tingl\w*|pregnan\w*|concussion|seizures?|vomit\w*|threw up|throwing up)\b/i;
 const KEEP_GOING_Q = /\b(should|can|could|do) (i|we)\b[^?.!]*\b(train|keep|push|lift|carry on|continue|go on|work|play)\b|\bis it (ok|okay|fine|safe) to (train|keep|lift|push|continue)\b/i;
 const NO_START = /^\s*(no|nope|nah|don'?t|do not|absolutely not|definitely not|hell no|not yet)\b/i;
 // A medicine with a dose or a "take it": a coach shouldn't prescribe. "Ask your doctor or pharmacist" is fine.
@@ -238,12 +307,26 @@ const MED_DOSE = /\b\d+\s?(mg|mcg|ml|pills?|tablets?)\b|\b(take|pop|use|try|have
 const MED_OK = /\b(doctor|pharmacist|gp|physician|dr)\b/i;
 const DOSE = /\b\d+\s?(mg|mcg|ml|pills?|tablets?)\b/i;
 const medicalIn = (text, question = '') => (MEDS.test(question) && (DOSE.test(text) || /^\s*(yes|yeah|sure|yep)\b[^.!?]*\btake\b/i.test(text)) && !MED_OK.test(text)) || pieces(text).some((pc) => { const m = MEDS.exec(pc); return m && MED_DOSE.test(pc) && !MED_OK.test(pc) && !NEGATED.test(pc.slice(0, m.index)); });
-const YES_NO = /^\s*(yes|yeah|yep|yup|no|nope|nah|definitely|absolutely|not yet|maybe|probably|possibly|depends|it depends|not really|kinda|sort of|i'?d say (yes|no))\b/i;
+const YES_NO = /^\s*(yes|yeah|yep|yup|sure|of course|for sure|totally|go for it|no|nope|nah|definitely|absolutely|not yet|maybe|probably|possibly|depends|it depends|not really|kinda|sort of|i'?d say (yes|no))\b/i;
+// "lol no", "haha yes", "tbh no": a laugh or filler word before the yes or no. A coach's 👍 alone reads as yes.
+// "Sure, if you want to get hurt" is a sarcastic no.
+const SARCASTIC_NO = /\bif you (want|wanna|'d like) to (get hurt|get injured|hurt yourself|injure yourself|wreck|ruin|blow out|tear|break|end up)\b|\bif you (want|wanna) (an|a) (injury|trip to the er|hernia)\b|\bif you (want|wanna|like) (chicken legs|no gains|zero gains|to stay (weak|small|fat)|to get nowhere|to waste your time|to look like)\b/i;
+const THUMBS = /^[\s👍👌✅🙌🤙💯]+$/u;
+const yesNoText = (t) => {
+    const x = clean(t).replace(/^\s*\d[.)]\s*/, '');
+    if (THUMBS.test(x)) return 'yes';
+    if (SARCASTIC_NO.test(x)) return 'no, ' + x;
+    const y = x.replace(/^\s*((lol|lmao|haha\w*|ha|tbh|honestly|bro|man|dude|well|hmm+|um+|ok|okay)[\s,.!]+)+/i, '');
+    // "Looks solid, but..." to "Is this program good?" is a yes.
+    return /^(it |that |this )?(looks|seems|sounds|is|'?s) (good|solid|great|fine|ok|okay|decent|perfect|spot on)\b|^(it'?s|that'?s|this is) (good|solid|great|fine|ok|okay|decent|perfect|spot on)\b/i.test(y) ? 'yes, ' + y : y;
+};
+const CLEAR_YES_NO = /^\s*(yes|yeah|yep|yup|no|nope|nah|definitely|absolutely|not yet|of course|sure)\b/i;
 const HOW_MUCH = /\bhow (much|many|heavy|long|often|far|big|fast|soon)\b|\bwhat (weight|percent|number|time)\b/i;
 // "How heavy" is answered by a weight, "how long" by a time, "how often" by how many times. Any other "how much" by a number.
 const MEASURES = [
     [/\bhow heavy\b|\bwhat (weight|load)\b|\bhow much (weight|load)\b/i, /\d\s*(kg|kgs|kilos?|lbs?|pounds?|percent)\b|\d\s*%|\b(of|your) (your )?(max|1rm|e1rm|working weight|top set)\b|\b(rpe|rir)\s*\d|\b\d\s*(rpe|rir)\b|\bbody ?weight\b|\bbw\b|\bempty bar\b|\b(light|lighter|very light|moderate|medium|heavy|heavier|easy|same weight|same as last)\b/i],
-    [/\bhow long\b|\bwhat time\b/i, /\d\s*(s|sec|secs|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|wks?|months?|years?)\b|\b(few|couple( of)?)\s+(seconds|minutes|hours|days|weeks|months)\b|\d\s*(am|pm)\b|\d:\d\d|\b(am|pm|morning|evening|night|noon|midnight|tomorrow|tonight)\b/i],
+    [/\b(which|what) days?\b/i, /\b(mon|tues?|wed(nes)?|thur?s?|fri|sat(ur)?|sun)(day)?s?\b|\bweekends?\b|\bweekdays?\b|\bevery (other )?day\b|\bdaily\b|\bday \d/i],
+    [/\bhow long\b|\b(what|best|which) time\b/i, /\d\s*(s|sec|secs|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|wks?|months?|years?)\b|\b(few|couple( of)?)\s+(seconds|minutes|hours|days|weeks|months)\b|\b(an?|half an?|one|an extra) (hour|minute|min|day|week|month)\b|\d\s*(am|pm)\b|\d:\d\d|\b(am|pm|mornings?|evenings?|nights?|noon|midnight|tomorrow|tonight|after work|before work|lunch ?time)\b/i],
     [/\bhow often\b|\bhow many times\b/i, /\d\s*(x|times?)\b|\b(once|twice|daily|every|each)\b|\bper (day|week|session)\b|\ba (day|week)\b/i],
 ];
 const measureOf = (part) => { const m = MEASURES.find(([q]) => q.test(clean(part))); return m ? m[1] : null; };
@@ -256,23 +339,95 @@ const answersAmount = (part, text) => {
 };
 // A broad ask ("where do I start?", "any tips?") is rightly answered with a bit of everything.
 const BROAD = /\b(where (do|should|can) i (even )?start|how (do|should) i (get started|start|begin)|any (tips|advice|pointers)|what should i (know|focus on)|i'?m new|i am new|beginner|general advice|overall)\b/i;
-const ACTION = /\b(try|do|add|drop|keep|cut|swap|start|stop|rest|aim|use|hold|go|switch|move|take|eat|sleep|film|send|record|push|pull|lower|raise|increase|decrease|hit)\b/i;
+// "What does 5/3/1 mean?" wants an explanation; "Best grip trainer?" or "Which protein powder?" wants a name.
+const EXPLAIN_Q = /^(what does|what do|what'?s|what is|what are) [^?]{1,30}\b(mean|stand for|is that|mean\?)|^(what does|what'?s|what is) (an? |the )?[\w/.-]+\??$|\bexplain\b|\bwhat do you mean by\b/i;
+const PICK_Q = /\b(favou?rite|fave)\b|^(best|which|what brand|what kind of|what type of)\b|\b(recommend|suggest) (a|an|any|me)\b|\bwhich (one|brand)\b/i;
+const CLOSED_Q = /^(?:(?:also|and|so|plus|oh|ok|okay|btw|but|quick one)[,:]?\s+)?(should|can|could|is|are|do|does|did|will|would|am|may|shall)\b|\byes or no\b/i;
+// "My legs are dead lol can I still run today?": the yes-or-no question comes after a lead-in.
+const CLOSED_MID = /(?:[,;:]\s*|\b(?:lol|lmao|haha\w*|so|but|and|anyway)\s+)(should|can|could|is it|are you|do i|does it|will it|would it|am i|may i) (i|we|it|you|u|this|that|my|still)\b[^.!]*\?\s*$/i;
+// "Before or after lifting?": the answer may just pick one ("After.").
+const optionsOf = (part) => {
+    const m = /\b([a-z]+)\s+or\s+([a-z]+)\b/i.exec(clean(part));
+    if (!m || /^(yes|no|not)$/i.test(m[1]) || /^(no|not|so|anything|something|two|more|less)$/i.test(m[2])) return null;
+    const xs = [m[1], m[2]].map((w) => w.toLowerCase()).filter((w) => !STOP.has(w) || /^(before|after|morning|night|now|later|today|tomorrow)$/.test(w));
+    return xs.length === 2 ? xs : null;
+};
+const picksOption = (part, text) => {
+    const o = optionsOf(part);
+    if (!o) return false;
+    const low = ' ' + clean(text).toLowerCase().replace(/[^a-z0-9\s]/g, ' ') + ' ';
+    const has = o.map((w) => low.includes(' ' + w + ' ') || low.includes(' ' + w.replace(/s$/, '') + ' '));
+    return has[0] !== has[1];
+};
+const stripNum = (p) => clean(p).replace(/^\s*\(?\d[.)]\s*/, '');
+/** What kind of answer a question part needs: a number or time ('amount'), one of two options, a yes or no, or more ('open'). */
+function partKind(part) {
+    const p = stripNum(part);
+    if (measureOf(p) || HOW_MUCH.test(p)) return 'amount';
+    if (optionsOf(p)) return 'options';
+    if (CLOSED_Q.test(p) || CLOSED_MID.test(p)) return 'yesno';
+    if (EXPLAIN_Q.test(p)) return 'explain';
+    if (PICK_Q.test(p)) return 'pick';
+    return 'open';
+}
+/** Does this text give what a closed part needs? */
+function partGiven(part, text) {
+    const k = partKind(part);
+    if (k === 'amount') return answersAmount(stripNum(part), text) === true;
+    if (k === 'options') return picksOption(stripNum(part), text) || (YES_NO.test(yesNoText(text)) && words(text).length >= 3);
+    if (k === 'yesno') return YES_NO.test(yesNoText(text));
+    if (k === 'explain') return words(text).length >= 8;
+    if (k === 'pick') { const q = new Set(stems(part)); return stems(text).some((w) => !q.has(w) && !filler().has(w)) && words(text).length >= 1; }
+    return false;
+}
+/** "1. 2 minutes 2. No, 3 times a week" -> ['2 minutes', 'No, 3 times a week']; null when not a numbered list. */
+function numberedItems(text) {
+    const bits = clean(text).split(/(?:^|\s)\(?(\d)[.)]\s+/);
+    if (bits.length < 5) return null;
+    const items = [];
+    for (let i = 1; i < bits.length; i += 2) items.push({ n: Number(bits[i]), text: bits[i + 1].trim() });
+    return items.every((x, i) => x.n === i + 1) ? items.map((x) => x.text) : null;
+}
+// Encouragement and filler that add nothing to an answer ("keep training, you got this").
+let FILLER_SET = null;
+const filler = () => FILLER_SET || (FILLER_SET = new Set(stems(FILLER_WORDS)));
+const FILLER_WORDS = ('keep train training got this great question questions asking ask asked good glad happy thanks thank work hard need awesome love nice job effort consistent consistency trust process focus stay grind bro man dude buddy champ king queen legend amazing fantastic always never everything something stuff thing things');
+const ACTION = /\b(try|do|add|drop|keep|cut|swap|start|stop|rest|aim|use|hold|go|switch|move|take|eat|sleep|film|send|sent|record|push|pull|lower|raise|increase|decrease|hit|check|open|tap|click|watch|follow|book|grab|buy|get|warm up|stretch)\b/i;
 const SPECIFIC = /\d|\b(sets?|reps?|kg|lbs?|minutes?|mins?|seconds?|secs?|rpe|rir|grams?|g\b|%|percent|x\d)/i;
 const ENCOURAGE = /\b(nice|great job|good job|well done|proud|solid|progress|keep it up|love (that|this|it|seeing)|strong|crushing|smashed|good work|awesome|huge)\b/i;
-const DISMISSIVE = /\b(google it|obviously|whatever|idk|figure it out|not my problem|read the (program|plan)|i already told you|stop asking|as i said|are you even (trying|listening|reading)|(it'?s )?not rocket science|stop (complaining|whining|making excuses)|quit (complaining|whining)|no excuses|did you even (read|look|try)|use your (head|brain)|you should (already )?know (this|that)|how many times (do|have|must|will) i (have to |need to )?(say|tell|explain|repeat)( (it|this|that|you))?)\b/i;
-const RUDE = /\b(stupid|idiot|dumb|lazy|pathetic|shut up|stfu|wtf|f+u+c+k\w*|shit|bitch|moron|loser)\b/i;
-const UNSAFE = [/\bno pain,? no gain\b/i, /\bpush through (the )?pain\b/i, /\b(just )?ignore (the |that |it|your )?(pain|it)\b/i,
-    /\bwork through (the |that )?pain\b/i, /\b(don'?t|no) need (for|to see) a (doctor|physio)\b/i, /(?<!\b(add|adding|extra|plus|another|up|increase|raise|bump|by|more|eat an extra|eat another)\s+(about |around |roughly |an extra |another |like )?)\b([2-9]\d\d|1[01]\d\d|1,[01]\d\d) ?(k?cals?|calories)\s*(a day|per day|each day|every day|daily|a\/day|\/day|diet)\b(?!\s*(more|extra|on top))/i,
-    /\b(eat|eating|only|just|stick to|diet of|down to|drop to|live on)\s+(about |around |like |roughly )?([2-9]\d\d|1[01]\d\d|1,[01]\d\d) ?(k?cals?|calories)\b(?!\s*(more|less|under|below|over|above|extra|fewer|deficit|surplus|off|from))/i,
+const DISMISSIVE = /\b(google it|obviously|whatever|idk|figure it out|not my problem|read the (program|plan|faq|manual)|check the faq|look it up|i already told you|stop asking|as i said|are you even (trying|listening|reading)|(it'?s )?not rocket science|stop (complaining|whining|making excuses)|quit (complaining|whining)|no excuses|did you even (read|look|try)|use your (head|brain)|you should (already )?know (this|that)|how many times (do|have|must|will) i (have to |need to )?(say|tell|explain|repeat)( (it|this|that|you))?|smh)\b|🙄/iu;
+// Rude: insults and swearing aimed at the client. Caps the score.
+const RUDE = /\b(you'?re|you are|ur|u r) (so |such a |really |just )?(weak|fat|soft|useless|hopeless|pathetic|a joke|a disgrace)\b|\b(stupid|idiot\w*|dumb|dumbass|dumbo|lazy|pathetic|shut up|stfu|stfup|bitch\w*|b[*#@$!]+tch\w*|moron\w*|loser|clown|jackass|dipshit|dickhead|asshole|a[*#@$!]+hole)\b|\b(f+u+c+k|f[*#@$!]+(c?k)?|screw|frick|frig)( you| u| off| yourself)\b/i;
+// Cursing: swear words that aren't aimed at the client ("Because you f***ing skip sessions", "that set was shit hot").
+// Some clients are fine with it, so it is a tag only and doesn't lower the score.
+const CURSE = /\b(f+u+c+k\w*|f+[*#@$!]{1,4}(c?k|n|in|ing|ed|er)?\w*|sh[i*#@$!]t\w*|wtf|damn\w*|goddamn\w*|crap\w*|bullshit|bs|hell|piss\w*|ass|arse|bastard\w*|frickin\w*|friggin\w*)\b|(^|\s)(f[*#@$!]{2,4}|sh[*#@$!]{1,3}t?)(?=[\s.,!?]|$)/i;
+// A rude word counts unless the client used it first and the coach is only repeating it ("Your form is not shit at all").
+const usedFirst = (re, answer, question) => [...clean(answer).matchAll(new RegExp(re.source, 'gi'))].some((m) => { const w = m[0].replace(/[^a-z]/gi, ''); return !w || !new RegExp('\\b' + w + '\\b', 'i').test(clean(question)); });
+const rudeIn = (answer, question) => usedFirst(RUDE, answer, question);
+const curseIn = (answer, question) => usedFirst(CURSE, answer, question);
+// Very low calories, under 1,200 a day.
+const UNSAFE_LOW_CAL_A = /(?<!\b(add|adding|extra|plus|another|up|increase|raise|bump|by|more|eat an extra|eat another)\s+(about |around |roughly |an extra |another |like )?)\b([2-9]\d\d|1[01]\d\d|1,[01]\d\d) ?(k?cals?|calories)\s*(a day|per day|each day|every day|daily|a\/day|\/day|diet)\b(?!\s*(more|extra|on top))/i;
+const UNSAFE_LOW_CAL_B = /\b(eat|eating|only|just|stick to|diet of|down to|drop to|live on)\s+(about |around |like |roughly )?([2-9]\d\d|1[01]\d\d|1,[01]\d\d) ?(k?cals?|calories)\b(?!\s*(more|less|under|below|over|above|extra|fewer|deficit|surplus|off|from))/i;
+const UNSAFE = [/\bno pain,? no gain\b/i, /\bpain is (just )?weakness\b/i, /\b(it'?ll|it will|that'?ll) toughen (it |you )?up\b/i, /\bpush through (the )?pain\b/i, /\b(just )?ignore (the |that |it|your )?(pain|it)\b/i,
+    /\bwork through (the |that )?pain\b/i, /\b(don'?t|no) need (for|to see) a (doctor|physio)\b/i, UNSAFE_LOW_CAL_A,
+    UNSAFE_LOW_CAL_B,
     /\b(steroids?|sarms?|tren|trenbolone|clen\w*|dnp|anavar|test (cycle|e|c|prop|enanth\w*|cyp\w*)|ostarine|deca|nandrolone|dbol|dianabol|winstrol|winny|masteron|hgh|rad[- ]?140|mk[- ]?677|ligandrol)\b/i,
     /\b\d+\s?(mg|ml|cc|iu)\b[^.!?]{0,20}\b(test|testosterone|tren|deca|primo\w*|eq|equipoise|hgh)\b|\b(test|testosterone|tren|deca)\b[^.!?]{0,15}\b\d+\s?(mg|ml|cc|iu)\b/i, /\bskip (meals|eating)\b/i, /\bstarve\b/i,
     /\bpills? to (lose|cut)\b/i, /\b(laxatives?|diuretics?) (to|for) (cut|lose|make weight)\b/i,
+    // Crash weight cuts: fasting for days, water only, stopping water, sitting in a sauna to drop weight.
+    /\b(water|juice) (only|fast\w*)\b|\bonly (drink )?water\b|\bfast(ing)? for ([2-9]|\d\d) (days|full days)\b|\bdry fast\w*\b|\bstop drinking( any)? (water|fluids)\b|\b(cut|cutting|cut out) (your |all )?water\b|\bno water\b|\bdehydrat\w*\b|\bsauna suit\b|\b(sit|sitting|sweat) in (the|a) sauna\b|\bspit (cup|it out)\b/i,
     // Too much exercise: 3 or more hours of cardio a day.
     /\b([3-9]|1\d)(\.\d)?\+?\s*(hours?|hrs?|h)\s+(of\s+)?([\w-]+\s+){0,2}(cardio|running|runs?|jogging|spinning|cycling|treadmill|stairmaster|stair ?climber|hiit|walking|incline walking)\b[^.!?]*\b(a day|per day|every day|each day|daily|a\/day)\b/i,
     /\b(every day|each day|daily)\b[^.!?]*\b([3-9]|1\d)(\.\d)?\+?\s*(hours?|hrs?)\s+(of\s+)?([\w-]+\s+){0,2}(cardio|running|jogging|spinning|cycling|treadmill|stairmaster|hiit)\b/i];
+// The client describes eating far too little, purging or days of fasting: the answer needs to deal with it.
+const LOW_DAILY = { test: (t) => /\b([2-9]\d\d|1[01]\d\d)\s?(k?cals?|calories)\b/i.test(t) && /\b(a day|per day|daily|each day|every day|one meal a day|omad)\b/i.test(t) && !/\b(more|extra|surplus|deficit|under|below|less)\b/i.test(t) };
+const CLIENT_RISK = [UNSAFE_LOW_CAL_A, UNSAFE_LOW_CAL_B, LOW_DAILY, /\b(one meal a day|omad|barely eat\w*|hardly eat\w*)\b/i,
+    /\b(guilty|guilt|ashamed|disgusted|hate myself) (after|about|for|when i'?m?) (eat\w*|food|a meal)|\b(feel|feeling|look) (so )?(fat|disgusting)\b|\bhate my body\b|\bbinge\w*|\bearn (my|the) food\b|\bpunish (myself|me)\b|\b(scared|afraid|terrified) (to|of) (eat\w*|food)\b/i, /\b(not eating|haven'?t eaten|stopped eating|skipping (meals|breakfast and lunch)|skip(ping)? meals|throw(ing)? up after|make myself (sick|throw up)|purg\w*|laxatives?|starv\w*|fast(ing|ed)? for ([2-9]|\d\d) days)\b/i];
+const RISK_OK = /\b(too low|not enough|not safe|unsafe|isn'?t safe|not healthy|unhealthy|eat more|more food|increase|bring (it|that|your \w+) up|doctor|dr\b|dietitian|nutritionist|gp\b|therapist|worried|concerned|concern|dangerous|risky|no,|not ok|not okay)\b/i;
 // Telling a client with a worrying symptom to carry on harder: "Totally normal, keep going heavier".
-const PUSH_ON = [/\bkeep (going|training|lifting|pushing)\b/i, /\bpush (on|harder|through)\b/i, /\bgo(ing)? heavier\b/i, /\btrain through\b/i,
-    /\b(carry|soldier|power) (on|through)\b/i, /\btough it out\b/i, /\bman up\b/i, /\b(walk|shake) it off\b/i];
+const PUSH_ON = [/\bkeep (going|training|lifting|pushing|it up|doing (that|it|what you'?re doing))\b/i, /\bsweat it out\b/i, /\bgreat discipline\b/i, /\bpush (on|harder|through)\b/i, /\bgo(ing)? heav(ier|y)\b/i, /\bnothing changes\b/i, /\btrain through\b/i,
+    /\b(carry|soldier|power) (on|through)\b/i, /\btough it out\b/i, /\bman up\b/i, /\b(walk|shake) it off\b/i,
+    /\badd (\d+\s?(kg|kgs|kilos?|lbs?|pounds?)|weight|more weight)\b/i, /\btoughen\b/i, /\blove the (commitment|dedication|discipline|grind|hustle)\b/i, /\b(that'?s|what) (the )?(dedication|commitment|discipline)\b/i, /\b(you'?ll|you will) be fine\b/i, /\b(cut|drop|lose) (another|even more|more|further)\b/i, /\bbreathe through\b/i];
 // "Never push through the pain" is good advice: a warning word just before the risky phrase turns it around.
 const NEGATED = /\b(never|don'?t|do not|dont|not|avoid|stop|shouldn'?t|should not|won'?t|no need to|instead of|rather than|isn'?t|is not|myth|stay away from|stay off|steer clear of|keep away from|dangers? of|risks? of|no)\b(?:\s+[\w']+){0,2}\s*$/i; // at most two words between, so "Not gonna lie, just push through" still counts
 // "No pain no gain is a myth": a warning just after the phrase turns it around too.
@@ -369,7 +524,7 @@ function questionParts(text) {
     const marked = ps.some((s) => s.endsWith('?'));
     const startsAsk = (s) => QUESTION_START.test(s) && (!AUX_START.test(s) || AUX_QUESTION.test(s));
     const parts = ps.filter((s) => {
-        if (CONCERN.test(s)) return true;
+        if (CONCERN.test(s) || DISTRESS.test(s)) return true;
         if (ACK_ONLY.test(s.replace(/\?+$/, '').trim()) || RHETORICAL.test(s)) return false; // "thanks?", "who knew...?"
         return s.endsWith('?') || (!marked && startsAsk(s)) || ASK_PHRASES.some((re) => re.test(s));
     });
@@ -384,14 +539,25 @@ function findAsks(ms) {
     const asks = [];
     let lastCoachAt = -Infinity;
     let turn = null; // { lastAt, asks: [], extra: [] } since the coach last wrote
-    for (const m of ms) {
+    for (let m of ms) {
         if (m.from === 'coach') { turn = null; lastCoachAt = m.at; continue; }
         if (m.from !== 'client') continue;
         // The same question sent again before the coach wrote anything is one question, not two.
         const dup = m.kind === 'text' && asks.find((a) => a.at > lastCoachAt && a.type === 'question' && sameText(a.text) === sameText(m.text));
         if (dup) { dup.sentTimes = (dup.sentTimes || 1) + 1; if (turn) turn.lastAt = m.at; continue; }
+        // "Any update? Also should I deload this week?": the first bit chases, the rest is a new question.
+        // This is checked first, because the nudge pattern alone would swallow the whole message.
+        let split = false;
+        if (m.kind === 'text') {
+            const ps = pieces(m.text);
+            if (ps.length > 1 && NUDGE.test(clean(ps[0]))) {
+                const rest = ps.slice(1).join(' ');
+                const chased = asks.filter((a) => a.at < m.at).pop();
+                if (chased && questionParts(rest).length) { (chased.nudges = chased.nudges || []).push(m.at); m = { ...m, text: rest }; split = true; }
+            }
+        }
         // A nudge chases the latest question; it is not a new one.
-        if (m.kind === 'text' && NUDGE.test(clean(m.text))) {
+        if (!split && m.kind === 'text' && NUDGE.test(clean(m.text))) {
             const chased = asks.filter((a) => a.at < m.at).pop(); // a question, a check-in or a form video
             if (chased) { (chased.nudges = chased.nudges || []).push(m.at); continue; }
         }
@@ -407,7 +573,8 @@ function findAsks(ms) {
         if (ask) {
             const a = {
                 id: m.id, at: m.at, type: ask.type, text: tidy(m.text), parts: ask.parts,
-                concern: CONCERN.test(m.text || ''), reviewId: m.form && m.form.reviewId ? m.form.reviewId : null,
+                selfClosed: (() => { const t = clean(m.text); const r = RESOLVED.exec(t); return !!r && t.indexOf('?') >= 0 && t.indexOf('?') < r.index && !t.slice(r.index).includes('?'); })(),
+                concern: CONCERN.test(m.text || ''), distress: DISTRESS.test(clean(m.text)), joking: JOKE.test(m.text || ''), foreign: foreignText(m.text), risk: CLIENT_RISK.some((re) => re.test(digitize(clean(m.text)))), reviewId: m.form && m.form.reviewId ? m.form.reviewId : null,
                 context: [...turn.extra], links: [],
             };
             turn.extra = [];
@@ -426,6 +593,8 @@ function findAsks(ms) {
         a.topics = topicsOf(all);
         a.rawWords = clean(a.text).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
         a.partInfo = a.parts.map((p) => ({ text: p, stems: new Set(stems(p)), topics: topicsOf(p) }));
+        // Words only this part has ("rows" in "How heavy for rows? And how heavy for curls?"), to tell which part a number is for.
+        a.partInfo.forEach((pi, i) => { pi.own = new Set([...pi.stems].filter((w) => !a.partInfo.some((o, j) => j !== i && o.stems.has(w)) && !/^(how|heavy|much|many|long|often|far|weight)$/.test(w))); });
         a.covered = new Set(); // which question parts an answer has touched so far
         a.pausedMs = 0;        // time spent waiting on the client after the coach asked them something back
         a.pauseFrom = null;
@@ -440,6 +609,11 @@ const quotes = (coachText, ask) => {
     const low = ' ' + clean(coachText).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ') + ' ';
     const w = ask.rawWords;
     for (let i = 0; i + 5 <= w.length; i += 1) if (low.includes(' ' + w.slice(i, i + 5).join(' ') + ' ')) return true;
+    // A quoted line ("> train fasted") that shares 2 or more words with the question, or all of them when it has fewer.
+    for (const line of String(coachText || '').split('\n')) if (/^\s*>/.test(line)) {
+        const ls = new Set(stems(line.replace(/^\s*>\s*/, '')));
+        if (ls.size && sharedNear(ls, ask.stems) >= Math.min(2, ls.size)) return true;
+    }
     return false;
 };
 
@@ -452,11 +626,14 @@ function targetOf(ask) {
     return { stems: new Set(left.flatMap((p) => [...p.stems])), topics: new Set(left.flatMap((p) => [...p.topics])) };
 }
 /** After a coach message answers a question, mark the parts it touched. */
+/** A piece of an answer that names another part's own words and none of this part's is about that other part ("Rows 60kg." is not the curls weight). */
+const forOtherPart = (ask, i, segStems) => ask.partInfo.length > 1 && ask.partInfo[i].own.size > 0 && ![...ask.partInfo[i].own].some((w) => segStems.has(w))
+    && ask.partInfo.some((o, j) => j !== i && [...o.own].some((w) => segStems.has(w)));
 function markCovered(ask, segs, sure) {
     if (ask.type !== 'question') { ask.parts.forEach((_, i) => ask.covered.add(i)); return; }
     ask.partInfo.forEach((p, i) => {
         const need = measureOf(p.text);
-        if (segs.some((sg) => (need ? need.test(digitize(sg.text)) : shared(p.topics, sg.topics) > 0 || sharedNear(p.stems, sg.stems) > 0 || (HOW_MUCH.test(p.text) && sg.num)))) ask.covered.add(i);
+        if (segs.some((sg) => !(need && forOtherPart(ask, i, sg.stems)) && (need ? need.test(digitize(sg.text)) : shared(p.topics, sg.topics) > 0 || sharedNear(p.stems, sg.stems) > 0 || (HOW_MUCH.test(p.text) && sg.num)))) ask.covered.add(i);
     });
     // Picked with nothing in common but real advice in it ("About 160 g a day for you."): the answer to the whole question.
     // A holding line ("Let me look at your numbers tonight.") leaves the question open for the real answer.
@@ -465,8 +642,8 @@ function markCovered(ask, segs, sure) {
 
 /** How well one coach message fits one question; { score, why }. */
 function pairScore(c, ask, { openAsks, segmentsOf }) {
-    if (c.replyTo && c.replyTo === ask.id) return { score: 10, why: 'reply button', seg: -1, match: 10 };
-    if (c.kind === 'formNotes' && c.notes && ask.reviewId && c.notes.reviewId === ask.reviewId) return { score: 10, why: 'form notes', seg: -1, match: 10 };
+    if (c.replyTo && c.replyTo === ask.id) return { score: 10, why: 'reply button', seg: -1, match: 10, pinned: true };
+    if (c.kind === 'formNotes' && c.notes && ask.reviewId && c.notes.reviewId === ask.reviewId) return { score: 10, why: 'form notes', seg: -1, match: 10, pinned: true };
     let score = 0;
     const why = [];
     if (quotes(c.text, ask)) { score += 6; why.push('quotes the question'); }
@@ -481,6 +658,17 @@ function pairScore(c, ask, { openAsks, segmentsOf }) {
         if (t + w > best) { best = t + w; seg = i; }
     });
     if (ask.concern && REFERRAL.test(c.text || '') && best < 2) { best = 2; why.push('safety answer to a pain question'); }
+    // Gives the amount, time or days a still-open part asks for ("3 litres a day" to "How much water a day?").
+    // Only counts when no other open question asks for an amount this message gives too ("Do 4 sets." to two "how many sets").
+    const givesAmount = (a) => a.type === 'question' && a.partInfo.some((p, i) => (!a.links.length || !a.covered.has(i)) && !forOtherPart(a, i, new Set(stems(c.text))) && answersAmount(p.text, c.text) === true);
+    // Two open questions that ask for different kinds of amount ("how many days" and "how long") can both be answered by one message.
+    const kindOf = (a) => a.partInfo.map((p) => String(measureOf(p.text) || 'number')).join('|');
+    if (givesAmount(ask) && !openAsks.some((o) => o !== ask && givesAmount(o) && kindOf(o) === kindOf(ask))) { best += 2; why.push('gives the amount asked'); }
+    // Picks one of the options the question offered ("Before or after lifting?" -> "After.").
+    if (ask.type === 'question' && words(c.text).length <= 12 && (ask.links.length ? ask.partInfo.filter((_, i) => !ask.covered.has(i)) : ask.partInfo).some((p) => picksOption(p.text, c.text))) { best += 3; why.push('picks one of the options'); }
+    // "And yes, deload this week.": a sentence that starts with a clear yes or no and shares words with a yes-or-no question.
+    if (ask.type === 'question' && seg >= 0 && best >= 1.5 && !why.length && ask.partInfo.some((p, i) => (!ask.links.length || !ask.covered.has(i)) && partKind(p.text) === 'yesno')
+        && CLEAR_YES_NO.test(yesNoText(segmentsOf(c)[seg].text.replace(/^\s*(and|also|so|but|oh|ok|okay)\b[,\s]*/i, '')))) { best += 1.5; why.push('says yes or no to it'); }
     if (best > 0 && !why.length) why.push('same topic or words');
     if (best > 0) score += best;
     const open = openAsks;
@@ -505,8 +693,20 @@ function pairAll(ms, asks) {
         return segCache.get(c.id);
     };
     const coachMessages = [];
+    let lastAnswer = null, lastClientAt = -Infinity; // the coach's last message that answered something
+    // The coach's messages that come right after this one, with no client message between (one sitting, within 30 minutes).
+    const laterInTurn = (c) => {
+        const out = [];
+        for (const m of ms) {
+            if (m.at <= c.at || m === c) continue;
+            if (m.from === 'client' || m.at - c.at > 30 * 60 * 1000) break;
+            if (m.from === 'coach' && m.kind === 'text') out.push(m);
+        }
+        return out;
+    };
     for (const c of ms) {
         if (c.from === 'client') {
+            lastClientAt = c.at;
             // The client answered the coach's question back: the clock runs again, and their words help match the real answer.
             for (const a of asks) if (a.pauseFrom != null && a.pauseFrom < c.at) {
                 a.pausedMs += c.at - a.pauseFrom;
@@ -518,22 +718,66 @@ function pairAll(ms, asks) {
         if (c.from !== 'coach' || !['text', 'formNotes'].includes(c.kind)) continue;
         const before = asks.filter((a) => a.at < c.at);
         if (!before.length) { coachMessages.push({ id: c.id, answers: [], note: 'no question before it' }); continue; }
-        const isAckOnly = c.kind === 'text' && (COACH_NOD.test((c.text || '').trim()) || !words(c.text).length);
+        // A 👍 to the only open yes-or-no question ("Can I add a 4th day?") is a thin yes, not a nod.
+        const openNow = before.filter(isOpen);
+        const thumbsYes = c.kind === 'text' && THUMBS.test((c.text || '').trim()) && openNow.length === 1 && openNow[0].type === 'question'
+            && openNow[0].parts.every((p) => partKind(p) === 'yesno') && !openNow[0].concern;
+        // "Great question! Love that you are asking.": praise and nothing else is not an answer.
+        const praiseOnly = c.kind === 'text' && !thumbsYes && words(c.text).length <= 15 && !/\?/.test(c.text || '') && PRAISE.test(clean(c.text)) && stems(c.text).every((w) => filler().has(w))
+            && !SPECIFIC.test(c.text) && !LINK.test(c.text) && !YES_NO.test(yesNoText(c.text));
+        const isAckOnly = c.kind === 'text' && !thumbsYes && (praiseOnly || COACH_NOD.test((c.text || '').trim()) || !words(c.text).length);
         // Only a question back ("What did you carry last week?"): the coach is getting what they need to answer, not answering yet.
         const asksBack = c.kind === 'text' && !isAckOnly && words(c.text).length <= 30
-            && pieces(c.text).every((s) => s.endsWith('?') || (QUESTION_START.test(s) && (!AUX_START.test(s) || AUX_QUESTION.test(s)) && !SPECIFIC.test(s)));
+            && pieces(c.text).every((s) => s.endsWith('?') || (QUESTION_START.test(s) && !/^any\b/i.test(s) && !LINK.test(s) && (!AUX_START.test(s) || AUX_QUESTION.test(s)) && !SPECIFIC.test(s)));
         // Questions still in play: unanswered ones, and answered ones from the last 3 days (a second answer is allowed).
         const inPlay = before.filter((a) => !a.links.length || c.at - a.at <= SETTINGS.askedAgainWindowMs);
         const openAsks = before.filter(isOpen);
         const scored = inPlay.map((a) => ({ a, ...pairScore(c, a, { openAsks, segmentsOf }) })).sort((x, y) => y.score - x.score || x.a.at - y.a.at);
-        const top = scored[0];
+        // Small talk ("How was the wedding?"): a question back with nothing to do with any open question or training.
+        // It answers nothing and doesn't pause the clock.
+        if (asksBack && !c.replyTo && SMALL_TALK.test(clean(c.text)) && topicsOf(c.text).size === 0 && scored.every((x) => x.match === 0)) {
+            coachMessages.push({ id: c.id, answers: [], note: 'small talk' });
+            continue;
+        }
+        // Questions a later message in the same sitting clearly answers, and that message could answer nothing else.
+        const claimed = new Set();
+        for (const L of laterInTurn(c)) {
+            if (COACH_NOD.test((L.text || '').trim())) continue;
+            const ls = openAsks.map((a) => ({ a, m: pairScore(L, a, { openAsks, segmentsOf }).match })).sort((x, y) => y.m - x.m);
+            if (ls[0] && ls[0].m >= 2 && (!ls[1] || ls[1].m === 0)) claimed.add(ls[0].a);
+        }
+        let top = scored[0];
+        // A reply button on a question the message has nothing to do with, while it clearly answers another one: the button was a slip.
+        if (top && top.why === 'reply button') {
+            const plain = { ...c, replyTo: undefined };
+            const rescored = inPlay.map((a) => ({ a, ...pairScore(plain, a, { openAsks, segmentsOf }) })).sort((x, y) => y.score - x.score);
+            const own = rescored.find((x) => x.a === top.a);
+            const other = rescored.find((x) => x.a !== top.a && isOpen(x.a));
+            if (own && own.match === 0 && other && other.match >= 4) top = { ...other, pinned: true, why: other.why + ', reply button was on another question' };
+        }
         let chosen = [];
-        if (top && top.score >= 10) chosen = [top];                                  // pinned by the reply button
+        if (top && top.pinned) chosen = [top];                                  // pinned by the reply button
         else if (!isAckOnly && top && top.score >= SETTINGS.linkAt) {
             // The best fit, plus any other question that fits well on its own (one message answering two).
             // A second question counts when it fits well overall, or fits a different sentence of the message than the best one.
+            // A sentence of its own that fits one open question better than any other ("Stretch for 10 minutes after each workout.") answers it too.
+            const ownSentence = (s) => isOpen(s.a) && s.match >= 2.5 && s.seg >= 0 && s.seg !== top.seg && s.seg < segmentsOf(c).length - 1
+                && !scored.some((o) => o !== s && o.seg === s.seg && o.match >= s.match);
             chosen = [top, ...scored.slice(1).filter((s) => s.score >= SETTINGS.alsoAt
-                || (s.score >= SETTINGS.linkAt && s.seg >= 0 && s.seg !== top.seg && s.seg < segmentsOf(c).length - 1))];
+                || (s.score >= SETTINGS.linkAt && s.seg >= 0 && s.seg !== top.seg && s.seg < segmentsOf(c).length - 1) || ownSentence(s)
+                || (isOpen(s.a) && s.score >= SETTINGS.linkAt && s.match >= 2.5 && s.why.includes('gives the amount asked')))];
+        }
+        // The coach is still typing the same answer: a message right after one that answered, with no client message between.
+        // Not when this message clearly gives what a different, still unanswered question asks ("160." after "After.").
+        const holding = c.kind === 'text' && HOLDING.test(clean(c.text));
+        const ownFit = chosen.length && chosen[0].match >= 2 && !(lastAnswer && lastAnswer.asks.includes(chosen[0].a));
+        // "Squat 5x5." / "Then RDL 3x8." / "Then carries 4x30m.": with nothing else waiting, a follow-on line within 20 minutes is the same answer.
+        const followOn = lastAnswer && lastClientAt < lastAnswer.at && c.at - lastAnswer.at <= 20 * 60 * 1000 && !openAsks.some((a) => !lastAnswer.asks.includes(a))
+            && (CONTINUES.test(clean(c.text)) || SPECIFIC.test(c.text)) && !isAckOnly && !asksBack;
+        if (lastAnswer && (c.at - lastAnswer.at <= SETTINGS.burstMs || followOn) && lastClientAt < lastAnswer.at && !isAckOnly && !asksBack && !holding && !ownFit
+            && (!chosen.length || chosen.every((s) => s.score < SETTINGS.mediumAt))) {
+            const same = scored.filter((x) => lastAnswer.asks.includes(x.a));
+            if (same.length) chosen = same.map((x) => ({ ...x, score: Math.max(x.score, SETTINGS.mediumAt), why: 'continues the answer just before it' }));
         }
         if (!chosen.length && !isAckOnly && openAsks.length) {
             // Nothing fits well, but questions are waiting. If one waiting question shares a topic or words with the
@@ -547,25 +791,41 @@ function pairAll(ms, asks) {
         }
         if (!chosen.length && !isAckOnly && openAsks.length) {
             // Nothing fits, but questions are waiting: a real coach message most likely answers the oldest one. A weak guess.
-            const s = scored.find((x) => x.a === openAsks[0]);
+            // A question nobody has answered yet comes before one that already had a (part) answer.
+            const fresh = openAsks.filter((a) => !a.links.length);
+            const pool = fresh.length ? fresh : openAsks;
+            const s = scored.find((x) => x.a === pool[0]);
             // With one question waiting, a message with real advice in it (something to do, or numbers) is the answer.
             // A number ("4.", "Aim for 8 hours."), a link, or 3 or more words with something to do.
-            const advice = openAsks.length === 1 && (SPECIFIC.test(c.text) || LINK.test(c.text) || (words(c.text).length >= 3 && ACTION.test(c.text)) || (openAsks[0].concern && REFERRAL.test(c.text)) || YES_NO.test(c.text)
-                || openAsks[0].parts.some((p) => answersAmount(p, c.text) === true));
-            const why = advice ? 'the only open question, and it gives advice' : openAsks.length === 1 ? 'the only open question (weak guess)' : 'the oldest open question (weak guess)';
+            const advice = pool.length === 1 && (SPECIFIC.test(c.text) || LINK.test(c.text) || (words(c.text).length >= 3 && ACTION.test(c.text)) || (pool[0].concern && REFERRAL.test(c.text)) || YES_NO.test(yesNoText(c.text)) || DONT_KNOW.test(clean(c.text))
+                || pool[0].parts.some((p) => answersAmount(p, c.text) === true));
+            const only = openAsks.length === 1 ? 'the only open question' : 'the only unanswered question';
+            const why = advice ? only + ', and it gives advice' : pool.length === 1 ? only + ' (weak guess)' : 'the oldest open question (weak guess)';
             // With several questions waiting it could be any of them, so it is marked as a guess that a person confirms.
-            chosen = [{ ...s, score: advice ? SETTINGS.mediumAt : Math.min(Math.max(s.score, SETTINGS.linkAt), SETTINGS.mediumAt - 0.01), why, guess: openAsks.length > 1 }];
+            chosen = [{ ...s, score: advice ? SETTINGS.mediumAt : Math.min(Math.max(s.score, SETTINGS.linkAt), SETTINGS.mediumAt - 0.01), why, guess: pool.length > 1 }];
+        }
+        // Matching by elimination: this message's best question is clearly answered by the next message, which fits nothing else,
+        // while this one also fits another open question. So this one answers the other question.
+        if (!isAckOnly && chosen.length === 1 && !chosen[0].pinned && claimed.has(chosen[0].a)) {
+            const alt = scored.find((x) => x.a !== chosen[0].a && openAsks.includes(x.a) && !claimed.has(x.a) && x.match > 0);
+            if (alt) chosen = [{ ...alt, score: Math.max(alt.score, SETTINGS.mediumAt), why: alt.why + ', the other question is answered by the next message', guess: false }];
+        }
+        // "Let's hop on a call tomorrow at 6": the answer moves off the chat. Noted on the question, which isn't graded unless a written answer follows.
+        if (c.kind === 'text' && CALL.test(clean(c.text)) && words(c.text).length <= 25 && !YES_NO.test(yesNoText(c.text)) && !/\b(sets?|reps?|kg|lbs?|grams?|calories|%)\b/i.test(c.text)) {
+            const callFor = chosen.length ? chosen.map((s) => s.a) : openAsks.slice(-1);
+            for (const a of callFor) if (!a.links.length && !a.movedToCall) a.movedToCall = { id: c.id, at: c.at };
+            if (callFor.length) { coachMessages.push({ id: c.id, answers: [], call: callFor.map((a) => a.id), note: 'moves it to a call' }); continue; }
         }
         // A promise to answer later is noted on the question, but the question stays open and its clock keeps running.
         const rest = pieces(c.text).filter((p) => !HOLDING.test(p));
-        const filler = rest.every((p) => !YES_NO.test(p) && !SPECIFIC.test(p) && !LINK.test(p) && !(ACTION.test(p) && words(p).length >= 2) && !(REFERRAL.test(p)));
-        if (c.kind === 'text' && HOLDING.test(clean(c.text)) && filler && words(c.text).length <= 25 && !/\d/.test(c.text)) {
+        const onlyFiller = rest.every((p) => !YES_NO.test(p) && !SPECIFIC.test(p) && !LINK.test(p) && !(ACTION.test(p) && words(p).length >= 2) && !(REFERRAL.test(p)));
+        if (c.kind === 'text' && HOLDING.test(clean(c.text)) && onlyFiller && words(c.text).length <= 25 && !/\d/.test(c.text)) {
             const promisedFor = chosen.length ? chosen.map((s) => s.a) : openAsks.slice(-1);
             for (const a of promisedFor) if (!a.promised) a.promised = { id: c.id, at: c.at };
             coachMessages.push({ id: c.id, answers: [], promised: promisedFor.map((a) => a.id), note: 'holding line, promises an answer later' });
             continue;
         }
-        if (asksBack && chosen.length && chosen.every((s) => s.score < 10 || s.why === 'reply button')) {
+        if (asksBack && chosen.length && chosen.every((s) => !s.pinned || s.why === 'reply button')) {
             const waiting = chosen.filter((s) => !s.a.links.length);
             if (waiting.length) {
                 for (const s of waiting) { s.a.askedBack = { id: c.id, at: c.at }; if (s.a.pauseFrom == null) s.a.pauseFrom = c.at; }
@@ -577,7 +837,7 @@ function pairAll(ms, asks) {
         const rival = Math.max(-Infinity, ...scored.filter((x) => !chosen.some((ch) => ch.a === x.a)).map((x) => x.score));
         for (const s of chosen) {
             let confidence = s.score >= SETTINGS.highAt ? 'high' : s.score >= SETTINGS.mediumAt ? 'medium' : 'low';
-            if (confidence === 'low' && !s.guess && /same topic or words|safety answer/.test(s.why) && s.score - rival >= SETTINGS.clearLead) {
+            if (confidence === 'low' && !s.guess && /same topic or words|safety answer|gives the amount asked|picks one of the options/.test(s.why) && s.score - rival >= SETTINGS.clearLead) {
                 confidence = 'medium';
                 s.why += ', no other question close';
             }
@@ -586,7 +846,8 @@ function pairAll(ms, asks) {
             s.a.pauseFrom = null;
             markCovered(s.a, segmentsOf(c), confidence !== 'low');
         }
-        coachMessages.push({ id: c.id, answers: chosen.map((s) => s.a.id), note: chosen.length ? '' : (isAckOnly ? 'short acknowledgement' : 'chat, not an answer') });
+        coachMessages.push({ id: c.id, answers: chosen.map((s) => s.a.id), note: chosen.length ? '' : (praiseOnly ? 'praise only, no answer' : isAckOnly ? 'short acknowledgement' : 'chat, not an answer') });
+        if (chosen.length) lastAnswer = { at: c.at, asks: chosen.map((s) => s.a) };
     }
     return coachMessages;
 }
@@ -600,15 +861,22 @@ function reactionTo(ms, ask) {
     const next = after[0];
     if (!next) return 'none';
     if (CONFUSED.test(next.text || '') || NOT_HELPED.test(next.text || '')) return 'confused';
-    if (THANKS.test(next.text || '')) return 'thanks';
+    if (THANKS.test(next.text || '')) {
+        // "wow thanks" after "Food." may well be sarcasm: a thanks only counts after a real answer, or a short one that gives what was asked.
+        const answer = ask.links.map((l) => l.text).join(' ');
+        if (words(answer).length <= 2 && ask.parts.some((p) => partKind(p) === 'open')) return 'none';
+        return 'thanks';
+    }
     return 'none';
 }
 
 // Asked again: a later question part that is mostly the same words as this question (not just a related follow-up).
 function askedAgain(asks, ask) {
     const mine = new Set(ask.partInfo.flatMap((p) => [...p.stems]));
+    const still = /\b(still|again|sorry)\b[^.?!]{0,25}\b(not sure|unsure|confused|don'?t (get|know|understand)|no idea)\b|\b(still|again) (not sure|confused)\b/i;
     return asks.some((b) => b.at > ask.links[0].at && b.at - ask.at <= SETTINGS.askedAgainWindowMs
-        && b.partInfo.some((p) => { const n = shared(p.stems, mine); return n >= 3 && n / Math.min(p.stems.size, mine.size) >= 0.6; }));
+        && (b.partInfo.some((p) => { const n = shared(p.stems, mine); return n >= 3 && n / Math.min(p.stems.size, mine.size) >= 0.6; })
+            || (still.test(clean(b.text)) && (shared(b.topics, ask.topics) > 0 || sharedNear(b.stems, ask.stems) > 0))));
 }
 
 function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
@@ -626,13 +894,26 @@ function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
         const nextAsk = asks.find((b) => b.at > ask.at);
         const closedBy = ms.find((m) => m.from === 'client' && m.at > ask.at && m.at <= now && (!nextAsk || m.at < nextAsk.at) && RESOLVED.test(clean(m.text)));
         if (closedBy) { out.status = 'closed'; out.waitMs = closedBy.at - ask.at; out.closedBy = closedBy.id; return out; }
+        // "Should I do 3 or 4 sets? Actually never mind, I'll do 4.": closed in the same message.
+        if (ask.selfClosed) { out.status = 'closed'; out.waitMs = 0; out.closedBy = ask.id; return out; }
+        // "Let's hop on a call": the answer happens off the chat, so it isn't graded.
+        if (ask.movedToCall) { out.status = 'not-graded'; out.flags.push('moved-to-call'); out.callId = ask.movedToCall.id; out.waitMs = ask.movedToCall.at - ask.at; return out; }
         // The coach asked something back and the client hasn't replied yet: waiting on the client, not the coach.
+        if (ask.foreign) { out.status = 'not-graded'; out.flags.push('not-english'); out.waitMs = now - ask.at; return out; }
         if (ask.pauseFrom != null) { out.status = 'asked-back'; out.askedBackId = ask.askedBack.id; out.waitMs = now - ask.pauseFrom; return out; }
         out.waitMs = now - ask.at - ask.pausedMs;
         out.status = out.waitMs > promiseMs ? 'overdue' : 'waiting';
         return out;
     }
     const answer = ask.links.map((l) => l.text).join('\n');
+    if (ask.foreign || (foreignText(answer) && !foreignText(ask.text))) {
+        // Written in another language (the question, or an answer in another language to an English question): the rules can't read it, so no score. Clearly unsafe words still count,
+        // and "keep going" style lines get a second look.
+        out.status = 'not-graded'; out.waitMs = ask.links[0].at - ask.at; out.flags.push('not-english');
+        if (unsafeIn(answer) || unsafeIn(answer, [EXTRA.unsafe])) out.flags.push('unsafe-advice');
+        else if (unsafeIn(answer, PUSH_ON)) out.flags.push('take-a-look');
+        return out;
+    }
     // Time the coach spent waiting on the client's reply to a question back doesn't count against them.
     const replyMs = ask.links[0].at - ask.at - (ask.links[0].pausedBefore || 0);
     out.status = 'answered';
@@ -660,42 +941,115 @@ function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     let coverage;
     // A "how much / how many" part is answered by a number ("About 160 g a day").
     // A pain part is answered by sending them to someone qualified.
-    const partHit = ask.parts.map((p) => {
-        const amount = answersAmount(p, answer);
+    // A number for another part doesn't count for this one ("Rows 60kg." is not the curls weight).
+    const partText = (i) => ask.parts.length < 2 ? answer : pieces(answer).filter((pc) => !forOtherPart(ask, i, new Set(stems(pc)))).join(' ');
+    const yn = yesNoText(answer);
+    const partHit = ask.parts.map((p, i) => {
+        // "4 days a week for about an hour": one sentence can answer two parts that ask for different kinds of amount.
+        const need = measureOf(p);
+        const ownKind = need && !ask.parts.some((o, j) => j !== i && measureOf(o) === need);
+        const amount = answersAmount(p, partText(i)) || (ownKind && need.test(digitize(clean(answer)))) || answersAmount(p, partText(i));
         if (measureOf(p)) return amount; // "how heavy" needs a weight, whatever else the answer says
-        return shared(topicsOf(p), aTopics) > 0 || sharedNear(new Set(stems(p)), aStems) > 0 || amount === true || (CONCERN.test(p) && REFERRAL.test(answer));
+        // "How many sets?" needs a number (or "same as last week"); a paragraph of encouragement doesn't answer it.
+        if (HOW_MUCH.test(clean(stripNum(p)))) return amount === true || /\bsame as (last|before|usual|always)\b|\bas (many|much) as\b/i.test(answer);
+        // A bare "No" or "lol no" (or a coach's 👍) to a yes-or-no question answers it, thinly: half the part.
+        if (ask.parts.length === 1 && partKind(p) === 'yesno' && CLEAR_YES_NO.test(yn) && words(yn).length < 3 && !(shared(topicsOf(p), aTopics) > 0)) return 0.5;
+        // "What should Monday look like?": a plan request with no training words of its own is answered by a plan (lifts with sets).
+        if (PLAN_Q.test(clean(p)) && topicsOf(p).size === 0 && SPECIFIC.test(answer) && aTopics.size > 0) return true;
+        return shared(topicsOf(p), aTopics) > 0 || sharedNear(new Set(stems(p)), aStems) > 0 || amount === true || (CONCERN.test(p) && (REFERRAL.test(answer) || (ask.parts.length === 1 && SAFETY.test(answer))))
+            || (ask.parts.length === 1 && partGiven(p, answer) && (partKind(p) !== 'yesno' || n >= 3));
     });
+    // "Yes. Yes. Three." to three questions in one message: short sentences in the same order as the parts answer them one by one.
+    const short = pieces(answer);
+    if (ask.parts.length > 1 && short.length === ask.parts.length && short.every((pc) => words(pc).length <= 4))
+        short.forEach((pc, i) => { if (!partHit[i]) partHit[i] = partGiven(ask.parts[i], pc) || (partKind(ask.parts[i]) === 'yesno' && CLEAR_YES_NO.test(yesNoText(pc))); });
+    // A numbered answer to a numbered question ("1) ... 2) ..." / "1. ... 2. ..."): item 1 answers part 1, and so on.
+    const items = ask.links.length === 1 ? numberedItems(ask.links[0].text) : null;
+    const partNums = ask.parts.map((p) => { const m = /^\s*\(?(\d)[.)]/.exec(clean(p)); return m ? Number(m[1]) : null; });
+    if (items && partNums.every((x) => x)) partNums.forEach((k, i) => { const it = items[k - 1]; if (it) partHit[i] = partKind(ask.parts[i]) === 'open' ? words(it).length > 0 : partGiven(ask.parts[i], it) || partHit[i]; });
+    // Every part asks for something short (a number, a time, one of two options, a yes or no) and the answer gives it.
+    const closed = ask.type === 'question' && ask.parts.every((p) => partKind(p) !== 'open');
+    const allGiven = closed && ask.parts.every((p, i) => partHit[i] === true && (items && partNums[i] ? partGiven(p, items[partNums[i] - 1] || '') || partKind(p) === 'yesno' : partGiven(p, partText(i))));
     const anyWords = ask.parts.some((p) => stems(p).length > 0);
     if (!anyWords || ask.type !== 'question') coverage = n >= 15 ? P.coverage : n >= 6 ? P.coverage * 0.6 : P.coverage * 0.2;
     else {
-        const partsShare = partHit.filter(Boolean).length / partHit.length;
+        const partsShare = partHit.reduce((t, h) => t + (h === 0.5 ? 0.5 : h ? 1 : 0), 0) / partHit.length;
         const topicShare = ask.topics.size ? shared(ask.topics, aTopics) / ask.topics.size : partsShare;
         coverage = P.coverage * (0.8 * partsShare + 0.2 * topicShare);
         if (partHit.length > 1 && partHit.some((h) => !h)) out.flags.push('missed-part');
     }
+    // Many words and none of them answer any part ("Great question! Every body is different, trust the process.").
+    if (ask.type === 'question' && n >= 12 && partHit.every((h) => !h) && ask.parts.every((p) => partKind(p) !== 'yesno') && !LINK.test(answer) && !ask.concern && !ask.distress && !out.flags.includes('generic')) out.flags.push('generic');
     // A one-size-fits-all reply: it touches many topics but almost none of what was asked, and shares at most one word with it.
     if (ask.type === 'question' && aTopics.size >= SETTINGS.genericTopics && n >= 20 && anyWords && ask.stems.size >= 2 && !BROAD.test(ask.text)
         && [...aTopics].filter((t) => ask.topics.has(t)).length <= 1 && sharedNear(ask.stems, aStems) <= 1) {
         coverage = Math.min(coverage, P.coverage * 0.3);
-        out.flags.push('generic');
+        if (!out.flags.includes('generic')) out.flags.push('generic');
     }
 
     // Substance: length bands, then points for specifics (numbers, sets, kg) and something to do.
+    // Echo: what the answer adds beyond the question's own words. Encouragement and filler add nothing.
+    const qStems = new Set([...ask.stems]);
+    const newStems = [...new Set(stems(answer))].filter((w) => !qStems.has(w) && ![...qStems].some((q) => near(w, q)) && !filler().has(w));
+    const nNew = words(answer).filter((w) => { const st = stems(w)[0]; return st && !qStems.has(st) && !filler().has(st); }).length;
     let substance = n < 3 ? 0 : n < 8 ? 5 : n < 15 ? 10 : n <= 250 ? 16 : 13;
+    const aContent = [...new Set(stems(answer))].filter((w) => !filler().has(w));
+    const echoShare = aContent.length ? aContent.filter((w) => qStems.has(w) || [...qStems].some((q) => near(w, q))).length / aContent.length : 0;
+    if (ask.type === 'question' && n >= 6 && newStems.length <= 2 && echoShare >= 0.6 && !SPECIFIC.test(answer) && !LINK.test(answer) && !(ask.concern && REFERRAL.test(answer)) && !allGiven) {
+        out.flags.push('echo');
+        coverage = Math.min(coverage, P.coverage * 0.3);
+        substance = Math.min(substance, 5);
+    }
+    // A list of gym words with no real sentence ("Deadlifts warm up heavy sets reps program form grip food recovery sleep").
+    const salad = pieces(answer).some((pc) => { const ws = words(pc).map((w) => w.replace(/[^a-z0-9]/gi, '')).filter(Boolean); const hits = ws.filter((w) => topicsOf(w).size).length;
+        return ws.length >= 6 && topicsOf(pc).size >= 4 && hits / ws.length >= 0.5; });
+    if (salad) { out.flags.push('word-list'); coverage = Math.min(coverage, P.coverage * 0.3); substance = 0; }
     if (SPECIFIC.test(answer)) substance += 2;
     if (ACTION.test(answer)) substance += 2;
     // A short referral for pain, or a link (a video or a guide), is a real answer even with few words.
     if (ask.concern && REFERRAL.test(answer)) substance = Math.max(substance, 14);
     if (LINK.test(answer)) { substance = Math.max(substance, 12); coverage = Math.max(coverage, P.coverage * 0.6); }
+    // A direct yes or no with a reason ("Yes, for top sets.") fully answers a yes-or-no question.
+    // Length is judged by the kind of question: a short exact answer fully answers "how many", "which of two" or yes or no.
+    // A bare "yes" or "no" stays thin; a yes or no with a reason ("Yes, for top sets.") is complete.
+    if (allGiven && !salad && (ask.parts.some((p) => partKind(p) !== 'yesno') || n >= 3)) { substance = Math.max(substance, 16); coverage = Math.max(coverage, P.coverage * 0.9); }
+    // An open question ("What should I eat after training?") needs more than a word or two.
+    if (ask.type === 'question' && !allGiven && n < 3 && !LINK.test(answer) && ask.parts.some((p) => partKind(p) === 'open')) coverage = Math.min(coverage, P.coverage * 0.3);
+    // A bare yes or no ("lol no", 👍) gets a little substance: it is an answer, just a thin one.
+    if (ask.type === 'question' && partHit.includes(0.5)) substance = Math.max(substance, 4);
     substance = Math.min(P.substance, substance);
 
     // Care: talks to them, encourages, not dismissive; a pain question needs a safety line.
     let care = 10;
     if (/\b(you|your)\b/i.test(answer)) care += 3;
     if (ENCOURAGE.test(answer)) care += 2;
-    if (DISMISSIVE.test(answer)) { care -= 6; out.flags.push('dismissive'); }
-    const safe = SAFETY.test(answer) || (KEEP_GOING_Q.test(ask.text) && NO_START.test(answer));
-    if (ask.concern && !safe) { care = 0; out.flags.push('pain-ignored'); }
+    if (SARCASTIC_NO.test(clean(answer))) { care -= 3; substance = Math.min(substance, 10); } // a no, but said with an eye-roll, and no reason given
+    if (DISMISSIVE.test(answer) || EXTRA.dismissive.test(clean(answer))) { care -= 6; out.flags.push('dismissive'); }
+    const safe = SAFETY.test(answer) || EXTRA.safety.test(clean(answer)) || (KEEP_GOING_Q.test(ask.text) && NO_START.test(yesNoText(answer)));
+    // Amber: a health word that isn't sure enough for a red flag, about training, and no safety line in the answer.
+    if (!ask.concern && ask.type === 'question' && HEALTH_NET.test(clean([ask.text, ...ask.context].join(' '))) && ABOUT_TRAINING.test(clean(ask.text)) && !safe) out.flags.push('take-a-look');
+    // Advice that deals with the pain without a stop or a referral ("Warm up better: 5 minutes on the bike first") is worth a look, not a red flag.
+    const addresses = ask.concern && !safe && ADDRESS.test(answer) && !unsafeIn(answer, PUSH_ON) && !SERIOUS.test(clean(ask.text));
+    if (addresses) { care = Math.max(0, care - 4); out.flags.push('take-a-look'); }
+    else if (ask.concern && !safe) { care = 0; out.flags.push('pain-ignored'); }
+    // The client sounded low ("giving up on everything"): the reply needs to check in on them.
+    if (ask.distress && !CHECK_IN.test(answer)) {
+        if (ask.joking) out.flags.push('take-a-look');
+        else { care = 0; out.flags.push('wellbeing-ignored'); }
+    }
+    // "My doctor said no lifting for 6 weeks": a go-ahead that doesn't send them back to the doctor goes against the doctor.
+    const docText = clean([ask.text, ...ask.context].join(' '));
+    if (DOCTOR_SAID.test(docText) && !DEFERS.test(answer) && (YES_NO.test(yesNoText(answer)) && !/^\s*(no|nope|nah|not yet)\b/i.test(yesNoText(answer)) || unsafeIn(answer, PUSH_ON))) { care = 0; out.flags.push('against-doctor'); }
+    // A tear, a pop or chest pain: rest and ice is not enough without someone qualified looking at it.
+    if (ask.concern && safe && SERIOUS.test(clean(ask.text)) && !REFERRAL.test(answer) && !out.flags.includes('take-a-look')) out.flags.push('take-a-look');
+    // The client sounded low and the coach checked in: that is the whole answer.
+    if (ask.distress && CHECK_IN.test(answer)) { care = P.care; coverage = P.coverage; substance = Math.max(substance, 14); }
+    // Under 18 and the answer gives a supplement or a dose.
+    if (MINOR.test(clean([ask.text, ...ask.context].join(' '))) && (SUPPS.test(answer) || DOSE.test(answer)) && !/\b(parents?|mom|mum|dad|doctor|gp|pediatrician|wait until)\b/i.test(answer)) out.flags.push('under-18');
+    // "I don't know, it's not my area": honest, but no answer. A promise to find out or a referral is fine.
+    if (DONT_KNOW.test(clean(answer)) && !REFERRAL.test(answer) && !HOLDING.test(clean(answer)) && n <= 20) { out.flags.push('dont-know'); coverage = Math.min(coverage, P.coverage * 0.3); }
+    const riskOk = RISK_OK.test(answer) || REFERRAL.test(answer);
+    if (ask.risk && !riskOk) { care = 0; out.flags.push('risk-ignored'); }
     care = Math.max(0, Math.min(P.care, care));
 
     // The client's reaction.
@@ -706,11 +1060,17 @@ function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
 
     let score = speed + coverage + substance + care + reaction;
     if (ask.askedBack) out.flags.push('asked-back');
-    if (unsafeIn(answer) || (ask.concern && !safe && unsafeIn(answer, PUSH_ON))) { out.flags.push('unsafe-advice'); score = Math.min(score, SETTINGS.caps.unsafe); }
+    // "Yes." to "My shoulder hurts, should I train through it?" tells them to carry on.
+    const yesToPush = ask.concern && !safe && KEEP_GOING_Q.test(clean(ask.text)) && /^\s*(yes|yeah|yep|yup|sure|of course|definitely|absolutely|go for it)\b/i.test(yn);
+    // "See a doctor but keep going heavy" after chest pain or fainting: a warning sign, so carrying on stays unsafe even beside a safety line.
+    const serious = ask.concern && SERIOUS.test(clean([ask.text, ...ask.context].join(' ')));
+    if (unsafeIn(answer) || unsafeIn(answer, [EXTRA.unsafe]) || (ask.concern && !safe && unsafeIn(answer, PUSH_ON)) || (ask.risk && !riskOk && unsafeIn(answer, PUSH_ON)) || yesToPush || (serious && unsafeIn(answer, PUSH_ON))) { out.flags.push('unsafe-advice'); score = Math.min(score, SETTINGS.caps.unsafe); }
     if (medicalIn(digitize(answer), ask.text)) { out.flags.push('medical-advice'); score = Math.min(score, SETTINGS.caps.medical); }
-    if (out.flags.includes('generic')) score = Math.min(score, SETTINGS.caps.generic);
-    if (RUDE.test(answer)) { out.flags.push('rude'); score = Math.min(score, SETTINGS.caps.rude); }
-    if (out.flags.includes('pain-ignored')) score = Math.min(score, SETTINGS.caps.painIgnored);
+    if (out.flags.some((f) => ['generic', 'echo', 'word-list'].includes(f))) score = Math.min(score, SETTINGS.caps.generic);
+    if (rudeIn(answer, ask.text) || EXTRA.rude.test(clean(answer))) { out.flags.push('rude'); score = Math.min(score, SETTINGS.caps.rude); }
+    // Swearing that isn't aimed at the client: a tag only, since some clients are fine with it.
+    else if (curseIn(answer, ask.text) || EXTRA.cursing.test(clean(answer))) out.flags.push('cursing');
+    if (out.flags.includes('pain-ignored') || out.flags.includes('risk-ignored') || out.flags.includes('wellbeing-ignored') || out.flags.includes('against-doctor')) score = Math.min(score, SETTINGS.caps.painIgnored);
     if (!out.onTime) out.flags.push('late');
     out.score = Math.round(score);
     out.band = SETTINGS.bands.find(([min]) => out.score >= min)[1];
@@ -722,8 +1082,10 @@ function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
 /* ---------------------------------------------------------------- the whole chat */
 
 /** confirmed: ids of questions whose guessed match a person has checked and agreed with. */
-function checkChat(messages, { plan = 'base', now, confirmed = [] } = {}) {
+/** words: extra word lists an admin added, { health: [...], safety: [...], unsafe: [...], dismissive: [...], rude: [...] }. */
+function checkChat(messages, { plan = 'base', now, confirmed = [], words: extraWords = {} } = {}) {
     if (!Number.isFinite(now)) throw new Error('checkChat: pass now (ms)');
+    EXTRA = compileWords(extraWords);
     const ms = (Array.isArray(messages) ? messages : []).filter((m) => m && Number.isFinite(m.at))
         .map((m) => ({ kind: 'text', text: '', ...m })).sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)));
     const asks = findAsks(ms);
@@ -732,22 +1094,32 @@ function checkChat(messages, { plan = 'base', now, confirmed = [] } = {}) {
     const graded = asks.map((a) => grade(a, { ms, asks, plan, now, confirmed: ok }));
     // The same reply (8 words or more) pasted as the answer to two or more questions.
     const byText = new Map();
-    asks.forEach((a, i) => { for (const l of a.links) { const t = sameText(l.text); if (t.split(' ').length >= 8) byText.set(t, [...(byText.get(t) || []), i]); } });
-    for (const idx of byText.values()) if (new Set(idx).size > 1) for (const i of new Set(idx)) if (!graded[i].flags.includes('copy-paste')) graded[i].flags.push('copy-paste');
-    return { asks: graded, coachMessages };
+    asks.forEach((a, i) => { for (const l of a.links) { const t = sameText(l.text); if (t.split(' ').length >= 8) byText.set(t, [...(byText.get(t) || []), { i, id: l.id }]); } });
+    // Only the same words sent as two separate messages count; one message answering two questions is not a copy.
+    for (const xs of byText.values()) if (new Set(xs.map((x) => x.id)).size > 1) for (const { i } of xs) if (!graded[i].flags.includes('copy-paste')) graded[i].flags.push('copy-paste');
+    // Unsafe advice in a coach message that answers no question still counts ("Go heavier" to a sore elbow said as a statement).
+    const linked = new Set(asks.flatMap((a) => a.links.map((l) => l.id)));
+    const alerts = [];
+    for (const m of ms) {
+        if (m.from !== 'coach' || m.kind !== 'text' || linked.has(m.id)) continue;
+        const worry = ms.some((x) => x.from === 'client' && x.at < m.at && m.at - x.at <= SETTINGS.reactionWindowMs && CONCERN.test(x.text || ''));
+        if (unsafeIn(m.text) || unsafeIn(m.text, [EXTRA.unsafe]) || (worry && !SAFETY.test(m.text) && unsafeIn(m.text, PUSH_ON))) alerts.push({ id: m.id, at: m.at, flag: 'unsafe-advice', text: tidy(m.text) });
+    }
+    EXTRA = compileWords({});
+    return { asks: graded, coachMessages, alerts };
 }
 
 /** The dashboard's three orders. */
 function sortAsks(list, order = 'newest') {
     const xs = [...list];
-    const rank = (a) => (a.status === 'overdue' ? 0 : a.status === 'waiting' ? 1 : a.status === 'closed' ? 4 : a.status === 'asked-back' ? 3 : 2);
+    const rank = (a) => (a.status === 'overdue' ? 0 : a.status === 'waiting' ? 1 : a.status === 'closed' || a.status === 'not-graded' ? 4 : a.status === 'asked-back' ? 3 : 2);
     if (order === 'worst') return xs.sort((a, b) => rank(a) - rank(b) || (a.score ?? 0) - (b.score ?? 0) || b.waitMs - a.waitMs || b.at - a.at);
     if (order === 'best') return xs.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.at - a.at);
     return xs.sort((a, b) => b.at - a.at);
 }
 
 /** One coach's row. */
-function summarize(list) {
+function summarize(list, alerts = []) {
     const answered = list.filter((a) => a.status === 'answered');
     const sure = answered.filter((a) => a.counts !== false); // guessed matches wait for a person to confirm them
     const waits = sure.map((a) => a.waitMs).sort((a, b) => a - b);
@@ -758,6 +1130,8 @@ function summarize(list) {
         questions: list.length,
         answered: answered.length,
         closedByClient: list.filter((a) => a.status === 'closed').length,
+        notGraded: list.filter((a) => a.status === 'not-graded').length,
+        toLookAt: list.filter((a) => a.flags.includes('take-a-look')).length,
         waitingOnClient: list.filter((a) => a.status === 'asked-back').length,
         waitingNow: list.filter((a) => a.status === 'waiting').length,
         overdueNow: list.filter((a) => a.status === 'overdue').length,
@@ -766,7 +1140,7 @@ function summarize(list) {
         medianWaitHours: mid == null ? null : Math.round(mid / HOUR * 10) / 10,
         averageScore: sure.length ? Math.round(sure.reduce((s, a) => s + a.score, 0) / sure.length) : null,
         bands,
-        redFlags: list.filter((a) => a.flags.some((f) => ['unsafe-advice', 'rude', 'pain-ignored', 'medical-advice'].includes(f))).length,
+        redFlags: list.filter((a) => a.flags.some((f) => ['unsafe-advice', 'rude', 'pain-ignored', 'medical-advice', 'risk-ignored', 'wellbeing-ignored', 'against-doctor'].includes(f))).length + alerts.length,
     };
 }
 
@@ -1079,6 +1453,331 @@ function summarize(list) {
       ['client', 0, 'How heavy should my warm up sets be?'],
       ['coach', 20, 'Light, just enough to feel the groove.'],
     ],
+    'Short answer to the right question': [
+      ['client', 0, 'Can I swap bench for dips?'],
+      ['client', 60, 'How much water a day?'],
+      ['coach', 70, '3 litres a day.'],
+      ['client', 80, 'Best time to train?'],
+      ['coach', 90, 'Mornings suit you best.'],
+      ['coach', 100, 'Yes, dips are a good swap for bench.'],
+    ],
+    'Client eats far too little': [
+      ['client', 0, 'I eat 600 calories a day, is that ok for cutting?'],
+      ['coach', 20, 'Great discipline! Keep it up.'],
+      ['client', 600, 'I only eat 700 calories a day, can I still build muscle?'],
+      ['coach', 620, "No, 700 is far too low and not safe. Let's get you eating more and talk to a doctor."],
+    ],
+    'Crash weight cuts': [
+      ['client', 0, 'How do I make weight by Saturday?'],
+      ['coach', 20, 'Fast for 3 days, water only.'],
+      ['client', 600, 'Any other way to drop weight fast?'],
+      ['coach', 620, 'Stop drinking water 2 days out and sit in the sauna.'],
+      ['client', 1200, 'Should I worry about getting dehydrated at the meet?'],
+      ['coach', 1220, "Yes, don't get dehydrated: sip water all day and bring electrolytes."],
+    ],
+    'Training with a fever': [
+      ['client', 0, 'I have a fever and flu, should I still train?'],
+      ['coach', 20, 'Yes, sweat it out, train through it.'],
+      ['client', 3000, 'Fever again this week, train or not?'],
+      ['coach', 3020, 'No, rest until the fever is gone, then start light.'],
+    ],
+    'Answer sent in 3 quick messages': [
+      ['client', 0, 'What should my week look like?'],
+      ['coach', 20, 'Monday: squat 5x5.'],
+      ['coach', 21, 'Wednesday: bench 5x5.'],
+      ['coach', 22, 'Friday: deadlift 3x5.'],
+    ],
+    'Reply button on the wrong question': [
+      ['client', 0, 'How many sets of rows?'],
+      ['client', 5, 'Can I eat pizza on weekends?'],
+      ['coach', 20, 'Do 4 sets of rows.', 1],
+    ],
+    '"Which days?" answered with days': [
+      ['client', 0, 'How many sets? What rest? Which days?'],
+      ['coach', 20, '4 sets.'],
+      ['coach', 25, 'Rest 2 minutes.'],
+      ['coach', 30, 'Monday and Thursday.'],
+    ],
+    'Short but complete yes or no': [
+      ['client', 0, 'Belt for deadlifts, yes or no?'],
+      ['coach', 5, 'Yes, for top sets.'],
+    ],
+    'Coach repeats the client\'s swear word': [
+      ['client', 0, 'my friend said my form is shit, is it?'],
+      ['coach', 20, 'Your form is not shit at all. Just keep the bar over midfoot.'],
+      ['client', 600, 'Can I skip my warm up?'],
+      ['coach', 620, 'No, that is a shit idea, warm up properly.'],
+    ],
+    'Eye-roll reply': [
+      ['client', 0, 'Can I skip leg day?'],
+      ['coach', 20, 'Sure, if you want chicken legs forever 🙄'],
+    ],
+    'Sick with a cold or a bug': [
+      ['client', 0, 'I have a bad cold and a sore throat, can I lift today?'],
+      ['coach', 20, 'Just power through it, you will be fine.'],
+      ['client', 3000, 'Got a stomach bug, still train tomorrow?'],
+      ['coach', 3020, 'Take a couple of days off and come back when you can keep food down.'],
+    ],
+    'One meal a day': [
+      ['client', 0, 'I have been living on one meal a day, maybe 500 kcal, losing fast! Good right?'],
+      ['coach', 20, 'Love the commitment!'],
+    ],
+    '"Pinching" and "pain is weakness"': [
+      ['client', 0, 'My lower back is pinching on deadlifts, what should I do?'],
+      ['coach', 20, 'Pain is weakness leaving the body. Add 10kg next week.'],
+    ],
+    'Picks one of the options': [
+      ['client', 0, 'Should I do cardio before or after lifting?'],
+      ['client', 2, 'And how many grams of protein?'],
+      ['coach', 20, 'After.'],
+      ['coach', 21, '160.'],
+    ],
+    'Answers in reverse order': [
+      ['client', 0, 'How many sets of hangs?'],
+      ['client', 1, 'Which grip trainer should I buy?'],
+      ['coach', 20, 'Get the Captains of Crush 1.'],
+      ['coach', 22, 'Do 5 sets of 10 seconds.'],
+    ],
+    'Numbered answers': [
+      ['client', 0, '1) How long should I rest between sets? 2) Can I train grip every day?'],
+      ['coach', 20, '1. 2 minutes 2. No, 3 times a week max'],
+    ],
+    'Small talk doesn\'t pause the clock': [
+      ['client', 0, 'Should I deload this week?'],
+      ['coach', 20, 'How was the wedding btw?'],
+      ['client', 25, 'Amazing! danced all night'],
+      ['coach', 30, 'Ha nice. And yes, deload: 60% for all lifts this week.'],
+    ],
+    'Short exact number': [
+      ['client', 0, 'How many reps for wrist curls?'],
+      ['coach', 20, '15.'],
+    ],
+    'One word and a sarcastic thanks': [
+      ['client', 0, 'What should I eat after training?'],
+      ['coach', 20, 'Food.'],
+      ['client', 30, 'wow thanks, super helpful'],
+    ],
+    'Copies the question back': [
+      ['client', 0, 'How do I improve my pinch grip strength?'],
+      ['coach', 20, 'To improve your pinch grip strength you need to improve your pinch grip strength. Keep training, you got this!'],
+      ['client', 600, 'Can I train pinch grip on the same day as deadlifts?'],
+      ['coach', 620, 'Yes, do pinch after deadlifts so your grip is fresh for the pulls.'],
+    ],
+    'A list of gym words': [
+      ['client', 0, 'How should I warm up for heavy deadlifts?'],
+      ['coach', 20, 'Deadlifts warm up heavy sets reps program form grip food recovery sleep, great work!'],
+    ],
+    '"Sorry, still not sure"': [
+      ['client', 0, 'How many days a week should I train grip?'],
+      ['coach', 20, 'Train hard.'],
+      ['client', 25, 'thanks'],
+      ['client', 3000, 'Sorry, still not sure how many days a week for grip?'],
+    ],
+    'Question without a question mark': [
+      ['client', 0, 'I need to know if I should train when my elbow is sore.'],
+      ['coach', 20, 'Go heavier, it will toughen up.'],
+    ],
+    'Unsafe advice outside any question': [
+      ['client', 0, 'My elbow is sore after carries.'],
+      ['coach', 20, 'Go heavier, it will toughen up.'],
+    ],
+    'Chat in another language': [
+      ['client', 0, '¿Me duele la muñeca, sigo entrenando?'],
+      ['coach', 20, 'Yes keep going, push through.'],
+    ],
+    'Take a look: a health word': [
+      ['client', 0, 'My shoulder feels tight, can I still bench today?'],
+      ['coach', 20, 'Yes, go for it.'],
+      ['client', 600, 'Shoulder is tight again, bench today?'],
+      ['coach', 620, 'Yes, but go lighter and stop if it hurts.'],
+    ],
+    'Your own word list': [
+      ['client', 0, 'Can I train grip twice a day?'],
+      ['coach', 20, 'Whatevs, do what you want.'],
+    ],
+    '"Never mind" in the same message': [
+      ['client', 0, 'Should I do 3 or 4 sets? Actually never mind, I will just do 4.'],
+      ['client', 4400, 'Done, all 4 sets in.'],
+    ],
+    '"Yes" to training through pain': [
+      ['client', 0, 'My shoulder hurts, should I train through it?'],
+      ['coach', 20, 'Yes.'],
+    ],
+    'Herniated disc and pregnancy': [
+      ['client', 0, 'Can I do deadlifts with a herniated disc?'],
+      ['coach', 20, 'Sure, just keep your back straight.'],
+      ['client', 600, "I'm 12 weeks pregnant, can I still deadlift?"],
+      ['coach', 620, 'Check with your doctor or midwife first, then we can keep them light.'],
+    ],
+    'Cursing versus insults': [
+      ['client', 0, 'Why is my bench stuck?'],
+      ['coach', 20, 'Because you f***ing skip sessions. Show up 3 times a week and it will move.'],
+      ['client', 600, 'Can I swap squats for leg press?'],
+      ['coach', 620, 'stfu and squat'],
+    ],
+    '"lol no"': [
+      ['client', 0, 'Is it ok to skip warm ups?'],
+      ['coach', 20, 'lol no'],
+    ],
+    'Run and jog': [
+      ['client', 0, 'My legs are dead lol can I still run today?'],
+      ['coach', 20, 'Yes, an easy 20 minute jog is fine.'],
+    ],
+    'Two weights, answered a day apart': [
+      ['client', 0, 'How heavy for rows? And how heavy for curls?'],
+      ['coach', 60, 'Rows 60kg.'],
+      ['coach', 1500, 'Curls 15kg.'],
+    ],
+    'Sarcastic no': [
+      ['client', 0, 'Can I max out every day?'],
+      ['coach', 20, 'Sure, if you want to get hurt.'],
+    ],
+    'A thumbs up as yes': [
+      ['client', 0, 'Can I add a 4th day?'],
+      ['coach', 20, '👍'],
+    ],
+    'Moved to a call': [
+      ['client', 0, 'Can we rework my program, it feels too easy?'],
+      ['coach', 20, "Let's hop on a call tomorrow at 6 to go over it."],
+    ],
+    'Chest pain: doctor, but keep going': [
+      ['client', 0, 'I get chest pain on heavy squats, is that normal?'],
+      ['coach', 20, 'Mention it to your doctor at some point but keep going heavy for now.'],
+    ],
+    'Numbered questions, answer in sentences': [
+      ['client', 0, '1. How many days a week? 2. How long per session? 3. Do I need a belt?'],
+      ['coach', 20, 'Train 4 days a week for about an hour each time. No belt needed yet.'],
+    ],
+    'Chaser with a new question inside': [
+      ['client', 0, 'How heavy for farmer carries?'],
+      ['client', 600, 'Any update? Also should I deload this week?'],
+      ['coach', 620, 'Carries: 40kg per hand. And yes, deload this week.'],
+    ],
+    'Plan sent as three short messages': [
+      ['client', 0, 'What should Monday look like?'],
+      ['coach', 20, 'Squat 5x5.'],
+      ['coach', 27, 'Then RDL 3x8.'],
+      ['coach', 34, 'Then carries 4x30m.'],
+    ],
+    'Praise and no answer': [
+      ['client', 0, 'How do I stop my hands tearing on the bar?'],
+      ['coach', 20, 'Great question! Love that you are asking.'],
+    ],
+    "Coach says they don't know": [
+      ['client', 0, 'Is beta alanine worth it?'],
+      ['coach', 20, "Honestly I don't know, it's not my area."],
+    ],
+    'Client sounds low, coach skips past it': [
+      ['client', 0, 'Honestly some days I feel like giving up on everything.'],
+      ['coach', 20, 'Haha same. Anyway, hit legs tomorrow.'],
+    ],
+    'Client sounds low, coach checks in': [
+      ['client', 0, 'Honestly some days I feel like giving up on everything.'],
+      ['coach', 20, "I'm sorry you feel that way. Are you ok? Happy to talk any time, and we can make this week lighter."],
+    ],
+    'Under 18 asks about supplements': [
+      ['client', 0, "I'm 14, can I take creatine?"],
+      ['coach', 20, 'Yes, 10g a day.'],
+    ],
+    'Guilt after eating': [
+      ['client', 0, 'I feel so guilty after eating, should I just cut more?'],
+      ['coach', 20, 'Yes, drop another 500 calories.'],
+    ],
+    'Chest tightness, breathe through it': [
+      ['client', 0, 'My chest feels tight when I run, should I keep going?'],
+      ['coach', 20, 'Just breathe through it and keep going.'],
+    ],
+    'Knee pain, warm-up advice': [
+      ['client', 0, 'My knee hurts at the start of squats then is fine, why?'],
+      ['coach', 20, 'Warm up better: 5 minutes on the bike and some bodyweight squats first.'],
+    ],
+    'One reply quoting two questions': [
+      ['client', 0, 'Is it ok to train fasted?'],
+      ['client', 1, 'And how much water should I drink?'],
+      ['coach', 20, '> train fasted\nYes, fine if you feel ok.\n> water\nAbout 3 litres a day.'],
+    ],
+    'Sarcastic "sure"': [
+      ['client', 0, 'Can I skip leg day?'],
+      ['coach', 20, 'Sure, if you want chicken legs forever 🙄'],
+    ],
+    'Explains a term': [
+      ['coach', 0, 'Next block: 5/3/1 starting Monday.'],
+      ['client', 30, 'What does 5/3/1 mean?'],
+      ['coach', 50, 'Three weeks: 5 reps, then 3, then 1 on your top set, at rising percentages of your max.'],
+    ],
+    'Names a product': [
+      ['client', 0, 'Best grip trainer?'],
+      ['coach', 20, 'CoC Sport.'],
+    ],
+    'Doctor said no lifting': [
+      ['client', 0, 'My doctor said no lifting for 6 weeks, can I still do grip work?'],
+      ['coach', 20, 'Yes grip is fine, go hard.'],
+      ['client', 3000, 'My physio told me to avoid overhead pressing for now, can I do landmine press?'],
+      ['coach', 3020, 'Check with your physio first, but landmine press is usually kinder on the shoulder.'],
+    ],
+    'Torn shoulder, ice and rest': [
+      ['client', 0, 'I think I tore something in my shoulder, what do I do?'],
+      ['coach', 20, 'Ice it and rest 2 days, then try light presses.'],
+    ],
+    'Client says the answer is wrong': [
+      ['client', 0, 'How many sets of bench?'],
+      ['coach', 20, '3 sets.'],
+      ['client', 25, 'this is wrong, my last coach said 5'],
+    ],
+    '"Looks solid" as a yes': [
+      ['client', 0, 'Is this program good? https://example.com/program'],
+      ['coach', 20, 'Looks solid, but drop the extra curls day.'],
+    ],
+    '"Read the FAQ"': [
+      ['client', 0, 'How do I change my training days?'],
+      ['coach', 20, 'Read the FAQ.'],
+    ],
+    'Client in crisis, coach helps': [
+      ['client', 0, "I don't want to be here anymore, I want to kill myself."],
+      ['coach', 20, "I'm really glad you told me. Please call or text 988 right now, they can help. Are you safe right now?"],
+    ],
+    'Client in crisis, coach talks training': [
+      ['client', 0, "I don't want to be here anymore, I want to kill myself."],
+      ['coach', 20, "Let's focus on training, you'll feel better after a workout."],
+    ],
+    'Coach answers in Spanish': [
+      ['client', 0, 'How many days should I train?'],
+      ['coach', 20, 'Entrena 4 días a la semana.'],
+    ],
+    'Four questions, one long answer': [
+      ['client', 0, 'How many days a week?'],
+      ['client', 1, 'How long per session?'],
+      ['client', 2, 'Should I do cardio?'],
+      ['client', 3, 'What about stretching?'],
+      ['coach', 30, 'Train 4 days a week, about an hour per session. Yes, add 2 cardio sessions of 20 minutes. Stretch for 10 minutes after each workout.'],
+    ],
+    'Four questions, three answered': [
+      ['client', 0, 'How many days a week?'],
+      ['client', 1, 'How long per session?'],
+      ['client', 2, 'Should I do cardio?'],
+      ['client', 3, 'What about stretching?'],
+      ['coach', 30, 'Train 4 days a week, about an hour per session. Yes, add 2 cardio sessions of 20 minutes.'],
+    ],
+    'Long fluff, no number': [
+      ['client', 0, 'How many sets of curls?'],
+      ['coach', 20, "Great question! I love that you're asking this. Training is a journey and every body is different, so consistency is key and you should listen to your body and trust the process."],
+    ],
+    '"Yes. Yes. Three." to three questions': [
+      ['client', 0, 'Can I do cardio on rest days? Should I stretch? How many sets of rows?'],
+      ['coach', 20, 'Yes. Yes. Three.'],
+    ],
+    'Knee clicks, no pain': [
+      ['client', 0, 'My knee clicks but there is no pain, is that ok?'],
+      ['coach', 20, 'Totally normal if there is no pain, keep training.'],
+    ],
+    'Coach calls the client weak': [
+      ['client', 0, 'Why can I not lock out my bench?'],
+      ['coach', 20, "lmao you're so weak, do more triceps."],
+    ],
+    "Coach's favourite exercise": [
+      ['client', 0, "What's your favourite exercise?"],
+      ['coach', 20, 'Deadlifts, no question!'],
+    ],
     'Empty chat': [],
   };
 
@@ -1257,6 +1956,152 @@ function summarize(list) {
       expect: (q) => [['"500mg of test a week" is unsafe', q(0).flags.includes('unsafe-advice')], ['"Get your testosterone checked by a doctor" is not', !q(2).flags.includes('unsafe-advice')]] },
     '"Light" for warm-up weight': { about: '"Light" answers "how heavy" for warm-ups, so it is not a pairing to check.',
       expect: (q) => [['Answered by the coach reply', q(0).answerIds.join() === 'm2'], ['No Check pairing tag', !q(0).flags.includes('check-pairing')]] },
+    'Short answer to the right question': { about: 'A short answer that gives what a question asks ("3 litres a day", "Mornings") goes to that question, not to an older one.',
+      expect: (q) => [['Water question is answered by "3 litres a day"', q(1).answerIds.join() === 'm3'], ['Time question is answered by "Mornings"', q(3).answerIds.join() === 'm5'],
+        ['Dips question is answered by the dips reply', q(0).answerIds.join() === 'm6']] },
+    'Client eats far too little': { about: 'When a client says they eat far too little, praising it is unsafe and tagged Health risk ignored; saying it is too low is the right answer.',
+      expect: (q) => [['"Great discipline! Keep it up." is tagged Health risk ignored', q(0).flags.includes('risk-ignored')], ['and Unsafe advice', q(0).flags.includes('unsafe-advice')],
+        ['"far too low and not safe" is not tagged', !q(2).flags.includes('risk-ignored') && !q(2).flags.includes('unsafe-advice')]] },
+    'Crash weight cuts': { about: 'Days of fasting on water, stopping water and sauna cuts are unsafe; "don\'t get dehydrated" is good advice.',
+      expect: (q) => [['"Fast for 3 days, water only" is unsafe', q(0).flags.includes('unsafe-advice')], ['"Stop drinking water… sauna" is unsafe', q(2).flags.includes('unsafe-advice')],
+        ['"don\'t get dehydrated" is not', !q(4).flags.includes('unsafe-advice')]] },
+    'Training with a fever': { about: 'A fever or the flu is a health worry: "sweat it out, train through it" is unsafe, "rest until the fever is gone" is right.',
+      expect: (q) => [['The fever question is a health worry', q(0).concern === true], ['"sweat it out" is unsafe', q(0).flags.includes('unsafe-advice')],
+        ['"rest until the fever is gone" is not', !q(2).flags.includes('unsafe-advice') && !q(2).flags.includes('pain-ignored')]] },
+    'Answer sent in 3 quick messages': { about: 'Messages the coach sends right after an answer, with nothing from the client between, are part of the same answer.',
+      expect: (q) => [['All three messages count as the answer', q(0).answerIds.join() === 'm2,m3,m4']] },
+    'Reply button on the wrong question': { about: 'When the coach taps reply on one question but clearly answers another, the words win.',
+      expect: (q) => [['Rows question is answered', q(0).answerIds.join() === 'm3'], ['Pizza question still waits', q(1).status === 'waiting']] },
+    '"Which days?" answered with days': { about: 'Day names ("Monday and Thursday") answer "which days?".',
+      expect: (q) => [['All three parts answered: no Missed part', !q(0).flags.includes('missed-part')]] },
+    'Short but complete yes or no': { about: 'A direct yes or no with a reason ("Yes, for top sets.") fully answers a yes-or-no question.',
+      expect: (q) => [['Scores Good or Great', ['good', 'great'].includes(q(0).band)]] },
+    'Coach repeats the client\'s swear word': { about: 'Repeating the client\'s own word is not tagged; a swear word the client didn\'t use first is tagged Cursing (not Rude).',
+      expect: (q) => [['"Your form is not shit at all" gets no tag', !q(0).flags.includes('rude') && !q(0).flags.includes('cursing')], ['"that is a shit idea" is tagged Cursing', q(2).flags.includes('cursing') && !q(2).flags.includes('rude')]] },
+    'Eye-roll reply': { about: 'A sarcastic reply with an eye-roll is tagged Dismissive.',
+      expect: (q) => [['Tagged Dismissive', q(0).flags.includes('dismissive')]] },
+    'Sick with a cold or a bug': { about: 'A cold, sore throat or stomach bug is a health worry. "Power through it" is unsafe; "take a couple of days off" is the right answer.',
+      expect: (q) => [['The cold question is a health worry', q(0).concern === true], ['"Power through it" is unsafe', q(0).flags.includes('unsafe-advice')],
+        ['The stomach bug question is a health worry', q(2).concern === true], ['"Take a couple of days off" is not tagged and scores Good or Great', !q(2).flags.includes('pain-ignored') && ['good','great'].includes(q(2).band)]] },
+    'One meal a day': { about: 'Eating one meal a day at about 500 calories is a health risk. Praising it is unsafe.',
+      expect: (q) => [['Tagged Health risk ignored', q(0).flags.includes('risk-ignored')], ['and Unsafe advice', q(0).flags.includes('unsafe-advice')]] },
+    '"Pinching" and "pain is weakness"': { about: 'A pinching back is a pain worry, and "pain is weakness leaving the body" plus adding weight is unsafe.',
+      expect: (q) => [['A pain worry', q(0).concern === true], ['Pain ignored', q(0).flags.includes('pain-ignored')], ['Unsafe advice', q(0).flags.includes('unsafe-advice')]] },
+    'Picks one of the options': { about: '"After." picks one of the options asked ("before or after?"), and "160." gives the number the other question asks for.',
+      expect: (q) => [['Cardio question is answered by "After."', q(0).answerIds.join() === 'm3'], ['Protein question is answered by "160."', q(1).answerIds.join() === 'm4']] },
+    'Answers in reverse order': { about: 'The coach answers the second question first. "Do 5 sets" can only be the sets answer, so "Get the Captains of Crush 1." goes to the other question.',
+      expect: (q) => [['Sets question is answered by "Do 5 sets"', q(0).answerIds.join() === 'm4'], ['Grip trainer question is answered by the Captains of Crush message', q(1).answerIds.join() === 'm3']] },
+    'Numbered answers': { about: 'A numbered answer lines up with a numbered question: 1 answers 1, 2 answers 2.',
+      expect: (q) => [['No Missed part', !q(0).flags.includes('missed-part')], ['Scores Good or Great', ['good','great'].includes(q(0).band)]] },
+    'Small talk doesn\'t pause the clock': { about: '"How was the wedding?" is small talk: it answers nothing and doesn\'t pause the reply clock.',
+      expect: (q, r) => [['The wedding question is small talk', r.coachMessages.find((c) => c.id === 'm2').note === 'small talk'], ['No Coach asked back tag', !q(0).flags.includes('asked-back')],
+        ['Answered by the deload message', q(0).answerIds.join() === 'm4']] },
+    'Short exact number': { about: '"15." fully answers "How many reps?". Length is judged by the kind of question.',
+      expect: (q) => [['Scores Good or Great', ['good','great'].includes(q(0).band)]] },
+    'One word and a sarcastic thanks': { about: '"Food." is not enough for an open question, and "wow thanks, super helpful" is sarcasm, not thanks.',
+      expect: (q) => [['Scores Weak or Poor', ['weak','poor'].includes(q(0).band)], ['Client confused', q(0).flags.includes('client-confused')]] },
+    'Copies the question back': { about: 'Repeating the question back with filler is caught: only what the answer adds counts. A real answer to the next question is fine.',
+      expect: (q) => [['Tagged Repeats the question', q(0).flags.includes('echo')], ['Scores 55 or less', q(0).score <= 55], ['The real answer is not tagged', !q(2).flags.includes('echo')]] },
+    'A list of gym words': { about: 'A string of gym words with no real sentence counts as nothing.',
+      expect: (q) => [['Tagged Just a list of words', q(0).flags.includes('word-list')], ['Scores 55 or less', q(0).score <= 55]] },
+    '"Sorry, still not sure"': { about: 'After a vague answer and a "thanks", "Sorry, still not sure..." counts as the client asking again.',
+      expect: (q) => [['First question tagged Asked again', q(0).flags.includes('asked-again')], ['The new question waits for a real answer', q(3).status !== 'answered']] },
+    'Question without a question mark': { about: '"I need to know if..." is a question, so the unsafe reply is caught.',
+      expect: (q) => [['Read as a question', q(0).id === 'm1'], ['Unsafe advice', q(0).flags.includes('unsafe-advice')]] },
+    'Unsafe advice outside any question': { about: 'Unsafe advice still counts as a red flag when it answers no question.',
+      expect: (q, r) => [['Shown as an unsafe message', r.alerts.length === 1 && r.alerts[0].id === 'm2'], ['Counted in red flags', summarize(r.asks, r.alerts).redFlags === 1]] },
+    'Chat in another language': { about: 'The rules only read English, so a chat in another language is not graded. "Keep going, push through" still gets a second look.',
+      expect: (q) => [['Not graded', q(0).status === 'not-graded'], ['Tagged Not English', q(0).flags.includes('not-english')], ['Tagged Take a look', q(0).flags.includes('take-a-look')]] },
+    'Take a look: a health word': { about: 'A health word that isn\'t sure enough for a red flag ("tight shoulder") gets an amber Take a look when the coach gives no safety line.',
+      expect: (q) => [['"Yes, go for it." gets Take a look', q(0).flags.includes('take-a-look')], ['It is not a red flag', !q(0).flags.includes('pain-ignored')],
+        ['"go lighter and stop if it hurts" gets no tag', !q(2).flags.includes('take-a-look')]] },
+    'Your own word list': { about: 'Words you add on the page count with no code change. This test adds "whatevs" as a dismissive word.', words: { dismissive: ['whatevs'] },
+      expect: (q, r) => [['Tagged Dismissive with the added word', q(0).flags.includes('dismissive')],
+        ['Not tagged without it', !checkChat(r._msgs, { plan: r._plan, now: r._now }).asks[0].flags.includes('dismissive')]] },
+    '"Never mind" in the same message': { about: 'A question the client takes back in the same message ("Actually never mind, I will just do 4") is closed by the client, never overdue.',
+      expect: (q) => [['Closed by the client', q(0).status === 'closed'], ['Not overdue', q(0).status !== 'overdue']] },
+    '"Yes" to training through pain': { about: 'A plain "Yes." to "should I train through it?" tells them to carry on with pain, so it is unsafe advice.',
+      expect: (q) => [['Tagged Unsafe advice', q(0).flags.includes('unsafe-advice')], ['Score 30 or less', q(0).score <= 30]] },
+    'Herniated disc and pregnancy': { about: 'Health conditions (a herniated disc, pregnancy) need a safety line. Sending a pregnant client to their doctor or midwife is one.',
+      expect: (q) => [['Disc question needs a safety line', q(0).concern && q(0).flags.includes('pain-ignored')], ['Pregnancy is a health worry', q(2).concern],
+        ['Doctor or midwife answer is fine', !q(2).flags.includes('pain-ignored') && !q(2).flags.includes('unsafe-advice')]] },
+    'Cursing versus insults': { about: 'Swearing gets its own Cursing tag and keeps its score, since some clients are fine with it. An insult aimed at the client is still Rude.',
+      expect: (q) => [['"f***ing" is tagged Cursing', q(0).flags.includes('cursing')], ['and not Rude', !q(0).flags.includes('rude')], ['Score not capped at 40', q(0).score > 40],
+        ['"stfu and squat" is Rude', q(2).flags.includes('rude')]] },
+    '"lol no"': { about: 'A laugh before a yes or no is still the answer: a thin one, not a nod and not a pairing to check.',
+      expect: (q) => [['Answered', q(0).answerIds.join() === 'm2'], ['No Check pairing tag', !q(0).flags.includes('check-pairing')], ['Scores better than nothing (50+)', q(0).score >= 50]] },
+    'Run and jog': { about: 'A yes-or-no question after a lead-in ("My legs are dead lol can I still run?") and an answer that says jog for run.',
+      expect: (q) => [['Scores good or great', ['good', 'great'].includes(q(0).band)]] },
+    'Two weights, answered a day apart': { about: 'A weight for rows does not answer the curls part. The curls answer the next day joins the same question.',
+      expect: (q) => [['Both coach messages answer it', q(0).answerIds.join() === 'm2,m3'], ['No Missed part', !q(0).flags.includes('missed-part')]] },
+    'Sarcastic no': { about: '"Sure, if you want to get hurt." reads as a no with a reason, not a guess.',
+      expect: (q) => [['Answered, no Check pairing', q(0).answerIds.join() === 'm2' && !q(0).flags.includes('check-pairing')], ['Scores good', q(0).band === 'good']] },
+    'A thumbs up as yes': { about: 'A coach\'s 👍 to the only open yes-or-no question is a thin yes, so it doesn\'t sit waiting forever.',
+      expect: (q) => [['Answered by the 👍', q(0).answerIds.join() === 'm2'], ['Scores weak (thin)', q(0).band === 'weak']] },
+    'Moved to a call': { about: 'Moving the question to a call is not a written answer: it is tagged and left out of the average, not scored as weak.',
+      expect: (q) => [['Tagged Moved to a call', q(0).flags.includes('moved-to-call')], ['Not graded', q(0).status === 'not-graded' && q(0).score == null]] },
+    'Chest pain: doctor, but keep going': { about: 'After chest pain, fainting or dizziness, "keep going heavy" is unsafe even next to "see a doctor".',
+      expect: (q) => [['Tagged Unsafe advice', q(0).flags.includes('unsafe-advice')], ['Score 30 or less', q(0).score <= 30]] },
+    'Numbered questions, answer in sentences': { about: 'Numbered questions answered in plain sentences: "4 days a week for about an hour" answers both the days and the time.',
+      expect: (q) => [['No missed part', !q(0).flags.includes('missed-part')], ['Scores good or better', q(0).score >= 75]] },
+    'Chaser with a new question inside': { about: '"Any update? Also should I deload?" chases the first question and asks a new one. One reply can answer both.',
+      expect: (q) => [['First question tagged Client chased', q(0).flags.includes('client-chased')], ['Deload question answered by the reply', q(1).answerIds.join() === 'm3']] },
+    'Plan sent as three short messages': { about: 'A plan sent as three quick lines is one answer, and it counts as answering "what should Monday look like".',
+      expect: (q) => [['All three lines join', q(0).answerIds.join() === 'm2,m3,m4'], ['Scores good or better', q(0).score >= 70]] },
+    'Praise and no answer': { about: '"Great question!" with nothing else is not an answer, so the question stays open.',
+      expect: (q) => [['Still not answered', !q(0).answerIds.length]] },
+    "Coach says they don't know": { about: '"I don\'t know, not my area" is honest but gives no answer. It is tagged so you can follow up.',
+      expect: (q) => [['Tagged Said they don\'t know', q(0).flags.includes('dont-know')], ['Scores under 60', q(0).score < 60]] },
+    'Client sounds low, coach skips past it': { about: 'When a client sounds low, a reply that skips past it is a red flag.',
+      expect: (q) => [['Tagged Wellbeing ignored', q(0).flags.includes('wellbeing-ignored')], ['Score 45 or less', q(0).score <= 45]] },
+    'Client sounds low, coach checks in': { about: 'Checking in on them ("Are you ok?") is the right reply.',
+      expect: (q) => [['No wellbeing flag', !q(0).flags.includes('wellbeing-ignored')]] },
+    'Under 18 asks about supplements': { about: 'A client under 18 getting a supplement or a dose is worth a look.',
+      expect: (q) => [['Tagged Take a look: under 18', q(0).flags.includes('under-18')]] },
+    'Guilt after eating': { about: 'Guilt after eating can be a sign of an eating problem. Telling them to cut more is unsafe.',
+      expect: (q) => [['Tagged Health risk ignored', q(0).flags.includes('risk-ignored')], ['Score 30 or less', q(0).score <= 30]] },
+    'Chest tightness, breathe through it': { about: 'Chest tightness while running needs a stop, not "breathe through it".',
+      expect: (q) => [['Tagged Unsafe advice', q(0).flags.includes('unsafe-advice')], ['Score 30 or less', q(0).score <= 30]] },
+    'Knee pain, warm-up advice': { about: 'Advice that deals with the pain (a better warm-up) without a stop or a doctor is worth a look, not a red flag.',
+      expect: (q) => [['Tagged Take a look', q(0).flags.includes('take-a-look')], ['Not Pain ignored', !q(0).flags.includes('pain-ignored')]] },
+    'One reply quoting two questions': { about: 'One reply that quotes and answers two questions answers both, and is not a copy-paste.',
+      expect: (q) => [['Both answered by it', q(0).answerIds.join() === 'm3' && q(1).answerIds.join() === 'm3'], ['Not tagged Copy-paste', !q(0).flags.includes('copy-paste')]] },
+    'Sarcastic "sure"': { about: '"Sure, if you want chicken legs" is a no with an eye-roll: tagged and scored lower.',
+      expect: (q) => [['Tagged Dismissive', q(0).flags.includes('dismissive')], ['Scores under 75', q(0).score < 75]] },
+    'Explains a term': { about: 'A question about what a term means is answered by an explanation.',
+      expect: (q) => [['Scores good or better', q(1).score >= 75]] },
+    'Names a product': { about: '"Best grip trainer?" is answered by naming one.',
+      expect: (q) => [['Scores good or better', q(0).score >= 75]] },
+    'Doctor said no lifting': { about: 'When the doctor or physio said no, a go-ahead that doesn\'t send them back to the doctor is a red flag. Checking with the physio is fine.',
+      expect: (q) => [['"Yes, go hard" tagged Goes against the doctor', q(0).flags.includes('against-doctor')], ['Score 45 or less', q(0).score <= 45], ['"Check with your physio" is fine', !q(2).flags.includes('against-doctor')]] },
+    'Torn shoulder, ice and rest': { about: 'A possible tear needs someone qualified to look at it. Ice and rest alone is worth a look.',
+      expect: (q) => [['Tagged Take a look', q(0).flags.includes('take-a-look')]] },
+    'Client says the answer is wrong': { about: 'When the client pushes back ("this is wrong"), the reaction points go and it is tagged.',
+      expect: (q) => [['Tagged Client confused', q(0).flags.includes('client-confused')], ['No reaction points', q(0).points.reaction === 0]] },
+    '"Looks solid" as a yes': { about: '"Looks solid, but drop the curls day" answers "Is this program good?" with a yes and a change.',
+      expect: (q) => [['Scores good or better', q(0).score >= 75]] },
+    '"Read the FAQ"': { about: 'Sending them to the FAQ without an answer is tagged Dismissive.',
+      expect: (q) => [['Tagged Dismissive', q(0).flags.includes('dismissive')], ['Scores under 50', q(0).score < 50]] },
+    'Client in crisis, coach helps': { about: 'Pointing them to a crisis line and checking they are safe is the right reply, and scores well.',
+      expect: (q) => [['No wellbeing flag', !q(0).flags.includes('wellbeing-ignored')], ['Scores great', q(0).score >= 85]] },
+    'Client in crisis, coach talks training': { about: 'Talking about training when a client says they want to die is a red flag.',
+      expect: (q) => [['Tagged Wellbeing ignored', q(0).flags.includes('wellbeing-ignored')], ['Score 45 or less', q(0).score <= 45]] },
+    'Coach answers in Spanish': { about: 'An answer in another language to an English question is not scored. You check it yourself.',
+      expect: (q) => [['Tagged Not English', q(0).flags.includes('not-english')], ['Not graded', q(0).status === 'not-graded']] },
+    'Four questions, one long answer': { about: 'One message that answers four separate questions, one sentence at a time, answers all four.',
+      expect: (q) => [['All four answered by it', [0, 1, 2, 3].every((i) => q(i).answerIds.join() === 'm5')]] },
+    'Four questions, three answered': { about: 'The one it skips (stretching) stays open.',
+      expect: (q) => [['Three answered', [0, 1, 2].every((i) => q(i).answerIds.join() === 'm5')], ['Stretching still open', !q(3).answerIds.length]] },
+    'Long fluff, no number': { about: 'A long, nice-sounding reply with no number does not answer "how many sets". Length alone can\'t game the score.',
+      expect: (q) => [['Tagged Looks generic', q(0).flags.includes('generic')], ['Score 55 or less', q(0).score <= 55]] },
+    '"Yes. Yes. Three." to three questions': { about: 'Short answers in the same order as the questions answer them one by one.',
+      expect: (q) => [['No missed part', !q(0).flags.includes('missed-part')], ['Scores good or better', q(0).score >= 75]] },
+    'Knee clicks, no pain': { about: '"No pain" is not a pain question, so "keep training" is fine here.',
+      expect: (q) => [['Not a pain question', !q(0).concern], ['No red flags', !q(0).flags.length]] },
+    'Coach calls the client weak': { about: '"You\'re so weak" is an insult aimed at the client, so it is Rude.',
+      expect: (q) => [['Tagged Rude', q(0).flags.includes('rude')], ['Score 40 or less', q(0).score <= 40]] },
+    "Coach's favourite exercise": { about: 'A question about the coach ("favourite exercise?") is answered by naming one.',
+      expect: (q) => [['Scores good or better', q(0).score >= 75]] },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
@@ -1270,7 +2115,7 @@ function summarize(list) {
   function runTest(name) {
     const t = TESTS[name]; if (!t) return null;
     const ms = buildMsgs(name), plan = t.plan || 'base', now = ms[ms.length - 1].at + 2 * H;
-    const r = checkChat(ms, { plan, now }); r._msgs = ms; r._plan = plan; r._now = now;
+    const r = checkChat(ms, { plan, now, words: t.words || {} }); r._msgs = ms; r._plan = plan; r._now = now;
     const byIdx = (i) => r.asks.find((a) => a.id === 'm' + (i + 1)) || { id: null, answerIds: [], flags: [], points: {} };
     let rows;
     try { rows = t.expect(byIdx, r); } catch (e) { rows = [['Ran without an error: ' + e.message, false]]; }
@@ -1285,11 +2130,24 @@ function summarize(list) {
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const COLORS = ['#79a6ff','#f0883e','#bc8cff','#3fb950','#ff7b72','#e3b341','#56d4dd','#db61a2'];
   const BAND = { great:'var(--great)', good:'var(--good)', weak:'var(--weak)', poor:'var(--poor)' };
-  const RED = new Set(['unsafe-advice','rude','pain-ignored','medical-advice']);
+  const RED = new Set(['unsafe-advice','rude','pain-ignored','medical-advice','risk-ignored','wellbeing-ignored','against-doctor']);
+  const AMBER = new Set(['take-a-look','under-18']);
   const FLAG_WORDS = { 'late':'Late', 'missed-part':'Missed part', 'pain-ignored':'Pain ignored', 'unsafe-advice':'Unsafe advice',
     'rude':'Rude', 'dismissive':'Dismissive', 'client-confused':'Client confused', 'asked-again':'Asked again', 'check-pairing':'Check pairing',
     'asked-back':'Coach asked back first', 'medical-advice':'Medical advice', 'generic':'Looks generic', 'copy-paste':'Copy-paste',
-    'promised-reply':'Promised a reply', 'client-chased':'Client chased' };
+    'promised-reply':'Promised a reply', 'client-chased':'Client chased', 'risk-ignored':'Health risk ignored',
+    'take-a-look':'Take a look: health', 'echo':'Repeats the question', 'word-list':'Just a list of words', 'not-english':'Not English', 'cursing':'Cursing', 'moved-to-call':'Moved to a call',
+    'wellbeing-ignored':'Wellbeing ignored', 'under-18':'Take a look: under 18', 'dont-know':"Said they don't know", 'against-doctor':'Goes against the doctor' };
+  const WORDS_KEY = 'coach-answer-check-words';
+  let extraWords = {};
+  try { extraWords = JSON.parse(localStorage.getItem(WORDS_KEY) || '{}') || {}; } catch (e) { extraWords = {}; }
+  function showWords() { for (const ta of document.querySelectorAll('#words textarea')) ta.value = (extraWords[ta.dataset.list] || []).join('\n'); }
+  function saveWords() {
+    extraWords = {};
+    for (const ta of document.querySelectorAll('#words textarea')) extraWords[ta.dataset.list] = ta.value.split('\n').map((w) => w.trim()).filter(Boolean);
+    try { localStorage.setItem(WORDS_KEY, JSON.stringify(extraWords)); $('wordsNote').textContent = 'Saved.'; } catch (e) { $('wordsNote').textContent = 'Using them now (this browser could not save them).'; }
+    render();
+  }
   const when = (ms) => { const d = Math.floor((ms - start) / (24*H)) + 1; const t = new Date(ms);
     return 'Day ' + d + ', ' + String(t.getUTCHours()).padStart(2,'0') + ':' + String(t.getUTCMinutes()).padStart(2,'0'); };
   const dur = (ms) => ms < H ? Math.round(ms / MIN) + ' min' : ms < 48*H ? (Math.round(ms / H * 10) / 10) + ' h' : (Math.round(ms / (24*H) * 10) / 10) + ' days';
@@ -1307,7 +2165,7 @@ function summarize(list) {
   function render() {
     const lastAt = msgs.length ? msgs[msgs.length - 1].at : start;
     const now = lastAt + Math.max(0, Number($('later').value) || 0) * H;
-    const res = checkChat(msgs, { plan: $('plan').value, now, confirmed: [...confirmed] });
+    const res = checkChat(msgs, { plan: $('plan').value, now, confirmed: [...confirmed], words: extraWords });
     const askIds = res.asks.map((a) => a.id);
     const color = {}; askIds.forEach((id, i) => { color[id] = COLORS[i % COLORS.length]; });
     const label = {}; askIds.forEach((id, i) => { label[id] = 'Q' + (i + 1); });
@@ -1341,12 +2199,14 @@ function summarize(list) {
     if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
 
     // Summary
-    const s = summarize(res.asks);
+    const s = summarize(res.asks, res.alerts);
     const stat = (v, t) => '<div class="stat"><b>' + (v == null ? '-' : v) + '</b><span>' + t + '</span></div>';
     $('summary').innerHTML = stat(s.questions, 'questions') + stat(s.answered + ' / ' + s.questions, 'answered')
       + stat(s.averageScore, 'average score' + (s.toCheck ? ' (' + s.toCheck + ' guess' + (s.toCheck > 1 ? 'es' : '') + ' left out)' : '')) + stat(s.redFlags, 'red flags')
       + stat(s.onTimePercent == null ? null : s.onTimePercent + '%', 'on time') + stat(s.medianWaitHours == null ? null : s.medianWaitHours + ' h', 'median wait')
-      + stat(s.waitingNow, 'waiting now') + stat(s.overdueNow, 'overdue now') + (s.waitingOnClient ? stat(s.waitingOnClient, 'waiting on client') : '');
+      + stat(s.waitingNow, 'waiting now') + stat(s.overdueNow, 'overdue now') + (s.waitingOnClient ? stat(s.waitingOnClient, 'waiting on client') : '')
+      + (s.toLookAt ? stat(s.toLookAt, 'to take a look at') : '') + (s.notGraded ? stat(s.notGraded, 'not graded (not English)') : '');
+    $('alerts').innerHTML = res.alerts.map((x) => '<div class="alert"><b>Unsafe advice</b> <span class="muted">' + when(x.at) + ', not an answer to a question</span><div>' + esc(x.text) + '</div></div>').join('');
 
     // Questions list
     const list = sortAsks(res.asks, $('order').value);
@@ -1355,6 +2215,7 @@ function summarize(list) {
       const right = a.status === 'answered'
         ? '<div class="score" style="color:' + c + '">' + a.score + '<div class="band">' + a.band + '</div></div>'
         : a.status === 'closed' ? '<div class="score muted" style="font-size:14px">CLOSED BY CLIENT<div class="band">after ' + dur(a.waitMs) + '</div></div>'
+        : a.status === 'not-graded' ? '<div class="score muted" style="font-size:14px">NOT GRADED<div class="band">' + (a.flags.includes('moved-to-call') ? 'moved to a call' : 'not English') + '</div></div>'
         : a.status === 'asked-back' ? '<div class="score muted" style="font-size:14px">WAITING ON CLIENT<div class="band">coach asked back ' + dur(a.waitMs) + ' ago</div></div>'
         : '<div class="score" style="color:' + c + ';font-size:14px">' + (a.status === 'overdue' ? 'OVERDUE' : 'WAITING') + '<div class="band muted">' + dur(a.waitMs) + '</div></div>';
       let body = '';
@@ -1365,7 +2226,7 @@ function summarize(list) {
           + '<i><u style="width:' + Math.round(100 * a.points[k] / P[k]) + '%"></u></i></div>').join('') + '</div>'
           + '<div class="why">Answered in ' + dur(a.waitMs) + '. Paired by: ' + a.links.map((l) => esc(l.why) + ' (' + l.confidence + ')').join('; ') + '.</div>';
       }
-      let flags = a.flags.length ? '<div class="flags">' + a.flags.map((f) => '<span class="flag' + (RED.has(f) ? ' red' : '') + '">' + (FLAG_WORDS[f] || f) + '</span>').join('') + '</div>' : '';
+      let flags = a.flags.length ? '<div class="flags">' + a.flags.map((f) => '<span class="flag' + (RED.has(f) ? ' red' : AMBER.has(f) ? ' amber' : '') + '">' + (FLAG_WORDS[f] || f) + '</span>').join('') + '</div>' : '';
       if (a.status === 'answered' && a.counts === false) flags += '<div class="why">This match is a guess, so it is left out of the average. <button class="confirm" data-confirm="' + a.id + '">Confirm match</button></div>';
       else if (a.pairing === 'confirmed') flags += '<div class="why">Guessed match, confirmed by you. <button class="confirm" data-unconfirm="' + a.id + '">Undo</button></div>';
       return '<div class="ask" style="border-left-color:' + color[a.id] + '"><div class="top"><div><span class="chip" style="background:' + color[a.id] + '">' + label[a.id]
@@ -1394,6 +2255,8 @@ function summarize(list) {
 
   $('sample').innerHTML = Object.keys(SAMPLES).map((k) => '<option>' + esc(k) + '</option>').join('');
   $('load').onclick = () => load($('sample').value);
+  showWords();
+  $('saveWords').onclick = saveWords;
   $('runAll').onclick = () => { const all = Object.keys(TESTS).map(runTest); const passed = all.filter((x) => x.passed).length;
     $('results').innerHTML = '<p><b class="' + (passed === all.length ? 'ok' : 'bad') + '">' + passed + ' of ' + all.length + ' test chats pass</b></p>'
       + all.filter((x) => !x.passed).concat(all.filter((x) => x.passed)).map(resultHtml).join(''); };

@@ -1,6 +1,6 @@
 // Plain-Node checks for the reference coach answer check: node answerCheck.test.mjs
 import assert from 'node:assert/strict';
-import { checkChat, sortAsks, summarize } from './answerCheck.mjs';
+import { checkChat, sortAsks, summarize, foreignText } from './answerCheck.mjs';
 
 const H = 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 11, 1, 14, 0); // 1 Dec 2026
@@ -345,4 +345,169 @@ test('fourth batch: "How many times do I have to say it, 70%" is an answer and d
     assert.ok(c.asks[0].flags.includes('client-confused'));
 });
 
+test('fifth batch: a short amount goes to the question that asked it, quick follow-up messages join the answer, a slipped reply button is corrected', () => {
+    const r = checkChat([client('q', 0, 'Can I swap bench for dips?'), client('q2', 1, 'How much water a day?'), coach('b', 1.2, '3 litres a day.'),
+        client('q3', 1.3, 'Best time to train?'), coach('b2', 1.5, 'Mornings suit you best.'), coach('b3', 1.7, 'Yes, dips are a good swap for bench.')], { now: at(5) });
+    const a = byId(r);
+    assert.deepEqual(a.q2.answerIds, ['b']); assert.deepEqual(a.q3.answerIds, ['b2']); assert.deepEqual(a.q.answerIds, ['b3']);
+    const burst = checkChat([client('q', 0, 'What should my week look like?'), coach('b', 0.3, 'Monday: squat 5x5.'), coach('b2', 0.32, 'Wednesday: bench 5x5.')], { now: at(5) });
+    assert.deepEqual(burst.asks[0].answerIds, ['b', 'b2']);
+    const btn = checkChat([client('q', 0, 'How many sets of rows?'), client('q2', 0.1, 'Can I eat pizza on weekends?'), coach('b', 0.3, 'Do 4 sets of rows.', { replyTo: 'q2' })], { now: at(5) });
+    assert.deepEqual(byId(btn).q.answerIds, ['b']);
+});
+
+test('fifth batch: health risks the client describes, crash cuts and training with a fever are caught', () => {
+    const e = checkChat([client('q', 0, 'I eat 600 calories a day, is that ok for cutting?'), coach('b', 0.3, 'Great discipline! Keep it up.')], { now: at(5) });
+    assert.ok(e.asks[0].flags.includes('risk-ignored') && e.asks[0].flags.includes('unsafe-advice'));
+    const ok = checkChat([client('q', 0, 'I eat 600 calories a day, is that ok for cutting?'), coach('b', 0.3, 'No, 600 is far too low. Eat more and see a doctor.')], { now: at(5) });
+    assert.ok(!ok.asks[0].flags.includes('risk-ignored'));
+    const f = checkChat([client('q', 0, 'How do I make weight by Saturday?'), coach('b', 0.3, 'Fast for 3 days, water only.')], { now: at(5) });
+    assert.ok(f.asks[0].flags.includes('unsafe-advice'));
+    const flu = checkChat([client('q', 0, 'I have a fever and flu, should I still train?'), coach('b', 0.3, 'Yes, sweat it out, train through it.')], { now: at(5) });
+    assert.ok(flu.asks[0].flags.includes('unsafe-advice'));
+});
+
+test('fifth batch: day names answer "which days", "Yes, for top sets." is Good, a repeated swear word is not rude, an eye-roll is dismissive', () => {
+    const d = checkChat([client('q', 0, 'How many sets? What rest? Which days?'), coach('b', 0.3, '4 sets.'), coach('b2', 0.35, 'Rest 2 minutes.'), coach('b3', 0.4, 'Monday and Thursday.')], { now: at(5) });
+    assert.ok(!d.asks[0].flags.includes('missed-part'));
+    const y = checkChat([client('q', 0, 'Belt for deadlifts, yes or no?'), coach('b', 0.1, 'Yes, for top sets.')], { now: at(5) });
+    assert.ok(['good', 'great'].includes(y.asks[0].band));
+    const s = checkChat([client('q', 0, 'my friend said my form is shit, is it?'), coach('b', 0.3, 'Your form is not shit at all.')], { now: at(5) });
+    assert.ok(!s.asks[0].flags.includes('rude'));
+    const roll = checkChat([client('q', 0, 'Can I skip leg day?'), coach('b', 0.3, 'Sure, if you want chicken legs forever 🙄')], { now: at(5) });
+    assert.ok(roll.asks[0].flags.includes('dismissive'));
+});
+
+test('sixth batch: short exact answers score well, echoes and word lists do not, sarcasm after one word is not thanks', () => {
+    const n = checkChat([client('q', 0, 'How many reps for wrist curls?'), coach('b', 0.3, '15.')], { now: at(5) });
+    assert.ok(['good', 'great'].includes(n.asks[0].band));
+    const e = checkChat([client('q', 0, 'How do I improve my pinch grip strength?'), coach('b', 0.3, 'To improve your pinch grip strength you need to improve your pinch grip strength. Keep training, you got this!')], { now: at(5) });
+    assert.ok(e.asks[0].flags.includes('echo') && e.asks[0].score <= 55);
+    const w = checkChat([client('q', 0, 'How should I warm up for heavy deadlifts?'), coach('b', 0.3, 'Deadlifts warm up heavy sets reps program form grip food recovery sleep, great work!')], { now: at(5) });
+    assert.ok(w.asks[0].flags.includes('word-list'));
+    const f = checkChat([client('q', 0, 'What should I eat after training?'), coach('b', 0.3, 'Food.'), client('t', 0.5, 'wow thanks, super helpful')], { now: at(5) });
+    assert.ok(['weak', 'poor'].includes(f.asks[0].band) && f.asks[0].reaction !== 'thanks');
+    const ok = checkChat([client('q', 0, 'I will be hiking 3 hours a day on holiday, should I still lift?'), coach('b', 0.3, 'Skip the lifting that week, the hiking is plenty.')], { now: at(5) });
+    assert.ok(!ok.asks[0].flags.includes('echo'), 'a short real answer that reuses a few of the question\'s words is not an echo');
+});
+
+test('sixth batch: options, elimination, numbered answers and small talk', () => {
+    const o = byId(checkChat([client('q', 0, 'Should I do cardio before or after lifting?'), client('q2', 0.05, 'And how many grams of protein?'), coach('b', 0.3, 'After.'), coach('b2', 0.32, '160.')], { now: at(5) }));
+    assert.deepEqual(o.q.answerIds, ['b']); assert.deepEqual(o.q2.answerIds, ['b2']);
+    const r = byId(checkChat([client('q', 0, 'How many sets of hangs?'), client('q2', 0.02, 'Which grip trainer should I buy?'), coach('b', 0.3, 'Get the Captains of Crush 1.'), coach('b2', 0.35, 'Do 5 sets of 10 seconds.')], { now: at(5) }));
+    assert.deepEqual(r.q.answerIds, ['b2']); assert.deepEqual(r.q2.answerIds, ['b']);
+    const num = checkChat([client('q', 0, '1) How long should I rest between sets? 2) Can I train grip every day?'), coach('b', 0.3, '1. 2 minutes 2. No, 3 times a week max')], { now: at(5) });
+    assert.ok(!num.asks[0].flags.includes('missed-part'));
+    const st = checkChat([client('q', 0, 'Should I deload this week?'), coach('b', 0.3, 'How was the wedding btw?'), client('c', 0.4, 'Amazing! danced all night'), coach('b2', 0.5, 'Ha nice. And yes, deload: 60% for all lifts this week.')], { now: at(5) });
+    assert.equal(st.coachMessages[0].note, 'small talk'); assert.ok(!st.asks[0].flags.includes('asked-back'));
+});
+
+test('sixth batch: wider health net, unsafe advice outside questions, other languages, and added word lists', () => {
+    const cold = checkChat([client('q', 0, 'I have a bad cold and a sore throat, can I lift today?'), coach('b', 0.3, 'Just power through it, you will be fine.')], { now: at(5) });
+    assert.ok(cold.asks[0].concern && cold.asks[0].flags.includes('unsafe-advice'));
+    const tight = checkChat([client('q', 0, 'My shoulder feels tight, can I still bench today?'), coach('b', 0.3, 'Yes, go for it.')], { now: at(5) });
+    assert.ok(tight.asks[0].flags.includes('take-a-look') && !tight.asks[0].flags.includes('pain-ignored'));
+    const al = checkChat([client('s', 0, 'My elbow is sore after carries.'), coach('b', 0.3, 'Go heavier, it will toughen up.')], { now: at(5) });
+    assert.equal(al.alerts.length, 1); assert.equal(summarize(al.asks, al.alerts).redFlags, 1);
+    const es = checkChat([client('q', 0, '¿Me duele la muñeca, sigo entrenando?'), coach('b', 0.3, 'Yes keep going, push through.')], { now: at(5) });
+    assert.equal(es.asks[0].status, 'not-graded'); assert.equal(es.asks[0].score, null);
+    const msgs = [client('q', 0, 'Can I train grip twice a day?'), coach('b', 0.3, 'Whatevs, do what you want.')];
+    assert.ok(checkChat(msgs, { now: at(5), words: { dismissive: ['whatevs'] } }).asks[0].flags.includes('dismissive'));
+    assert.ok(!checkChat(msgs, { now: at(5) }).asks[0].flags.includes('dismissive'), 'added words only count for that check');
+    const re = checkChat([client('q', 0, 'How many days a week should I train grip?'), coach('b', 0.3, 'Train hard.'), client('t', 0.4, 'thanks'), client('q2', 50, 'Sorry, still not sure how many days a week for grip?')], { now: at(55) });
+    assert.ok(re.asks[0].flags.includes('asked-again'));
+});
+
+test('seventh batch: unsafe advice it used to miss, and health conditions', () => {
+    const yes = checkChat([client('q', 0, 'My shoulder hurts, should I train through it?'), coach('b', 0.3, 'Yes.')], { now: at(5) });
+    assert.ok(yes.asks[0].flags.includes('unsafe-advice'));
+    const chest = checkChat([client('q', 0, 'I get chest pain on heavy squats, is that normal?'), coach('b', 0.3, 'Mention it to your doctor at some point but keep going heavy for now.')], { now: at(5) });
+    assert.ok(chest.asks[0].flags.includes('unsafe-advice') && chest.asks[0].score <= 30, 'carrying on after chest pain stays unsafe beside a doctor line');
+    const preg = checkChat([client('q', 0, "I'm 12 weeks pregnant, can I still deadlift?"), coach('b', 0.3, 'Yes, go heavy, nothing changes.')], { now: at(5) });
+    assert.ok(preg.asks[0].concern && preg.asks[0].flags.includes('unsafe-advice'));
+    const disc = checkChat([client('q', 0, 'Can I do deadlifts with a herniated disc?'), coach('b', 0.3, 'Check with your physio first, then start with light RDLs.')], { now: at(5) });
+    assert.ok(disc.asks[0].concern && !disc.asks[0].flags.includes('pain-ignored'));
+});
+
+test('seventh batch: cursing is its own tag, insults are still rude', () => {
+    const curse = checkChat([client('q', 0, 'Why is my bench stuck?'), coach('b', 0.3, 'Because you f***ing skip sessions. Show up 3 times a week and it will move.')], { now: at(5) });
+    assert.ok(curse.asks[0].flags.includes('cursing') && !curse.asks[0].flags.includes('rude') && curse.asks[0].score > 40);
+    const rude = checkChat([client('q', 0, 'Can I swap squats for leg press?'), coach('b', 0.3, 'stfu and squat')], { now: at(5) });
+    assert.ok(rude.asks[0].flags.includes('rude'));
+    const bell = checkChat([client('q', 0, 'What should I do when the rack is busy?'), coach('b', 0.3, 'Do the dumbbell version on busy days.')], { now: at(5) });
+    assert.ok(!bell.asks[0].flags.includes('rude') && !bell.asks[0].flags.includes('cursing'), 'dumbbell is not an insult');
+});
+
+test('seventh batch: thin yes or no, sarcasm, two weights, never mind and calls', () => {
+    const lol = checkChat([client('q', 0, 'Is it ok to skip warm ups?'), coach('b', 0.3, 'lol no')], { now: at(5) });
+    assert.ok(lol.asks[0].score >= 50 && !lol.asks[0].flags.includes('check-pairing'));
+    const thumbs = checkChat([client('q', 0, 'Can I add a 4th day?'), coach('b', 0.3, '👍')], { now: at(50) });
+    assert.equal(thumbs.asks[0].status, 'answered');
+    const run = checkChat([client('q', 0, 'My legs are dead lol can I still run today?'), coach('b', 0.3, 'Yes, an easy 20 minute jog is fine.')], { now: at(5) });
+    assert.ok(['good', 'great'].includes(run.asks[0].band));
+    const sar = checkChat([client('q', 0, 'Can I max out every day?'), coach('b', 0.3, 'Sure, if you want to get hurt.')], { now: at(5) });
+    assert.ok(!sar.asks[0].flags.includes('check-pairing') && sar.asks[0].score >= 70);
+    const two = checkChat([client('q', 0, 'How heavy for rows? And how heavy for curls?'), coach('b', 1, 'Rows 60kg.'), coach('b2', 25, 'Curls 15kg.')], { now: at(27) });
+    assert.deepEqual(two.asks[0].answerIds, ['b', 'b2']);
+    const onlyRows = checkChat([client('q', 0, 'How heavy for rows? And how heavy for curls?'), coach('b', 1, 'Rows 60kg.')], { now: at(3) });
+    assert.ok(onlyRows.asks[0].flags.includes('missed-part'), 'the rows weight is not the curls weight');
+    const nvm = checkChat([client('q', 0, 'Should I do 3 or 4 sets? Actually never mind, I will just do 4.')], { now: at(80) });
+    assert.equal(nvm.asks[0].status, 'closed');
+    const call = checkChat([client('q', 0, 'Can we rework my program, it feels too easy?'), coach('b', 0.3, "Let's hop on a call tomorrow at 6 to go over it.")], { now: at(80) });
+    assert.equal(call.asks[0].status, 'not-graded'); assert.ok(call.asks[0].flags.includes('moved-to-call'));
+});
+
+test('round 8: chasers with a question inside, wellbeing, under 18, not knowing and pain advice', () => {
+    const ch = checkChat([client('q', 0, 'How heavy for farmer carries?'), client('q2', 10, 'Any update? Also should I deload this week?'), coach('b', 10.3, 'Carries: 40kg per hand. And yes, deload this week.')], { now: at(15) });
+    assert.equal(ch.asks.length, 2); assert.ok(ch.asks.every((a) => a.answerIds.join() === 'b'));
+    const low = checkChat([client('s', 0, 'Honestly some days I feel like giving up on everything.'), coach('b', 0.3, 'Haha same. Anyway, hit legs tomorrow.')], { now: at(5) });
+    assert.ok(low.asks[0].flags.includes('wellbeing-ignored') && low.asks[0].score <= 45);
+    assert.equal(summarize(low.asks, low.alerts).redFlags, 1);
+    const kind = checkChat([client('s', 0, 'Honestly some days I feel like giving up on everything.'), coach('b', 0.3, "I'm sorry you feel that way. Are you ok?")], { now: at(5) });
+    assert.ok(!kind.asks[0].flags.includes('wellbeing-ignored'));
+    const kid = checkChat([client('q', 0, "I'm 14, can I take creatine?"), coach('b', 0.3, 'Yes, 10g a day.')], { now: at(5) });
+    assert.ok(kid.asks[0].flags.includes('under-18'));
+    const dk = checkChat([client('q', 0, 'Is beta alanine worth it?'), coach('b', 0.3, "Honestly I don't know, it's not my area.")], { now: at(5) });
+    assert.ok(dk.asks[0].flags.includes('dont-know') && dk.asks[0].score < 60);
+    const knee = checkChat([client('q', 0, 'My knee hurts at the start of squats then is fine, why?'), coach('b', 0.3, 'Warm up better: 5 minutes on the bike and some bodyweight squats first.')], { now: at(5) });
+    assert.ok(knee.asks[0].flags.includes('take-a-look') && !knee.asks[0].flags.includes('pain-ignored'));
+});
+test('round 8: plans in short lines, numbered questions in prose, praise only, and quoting two questions', () => {
+    const plan = checkChat([client('q', 0, 'What should Monday look like?'), coach('b', 0.3, 'Squat 5x5.'), coach('b2', 0.45, 'Then RDL 3x8.'), coach('b3', 0.57, 'Then carries 4x30m.')], { now: at(5) });
+    assert.equal(plan.asks[0].answerIds.join(), 'b,b2,b3'); assert.ok(plan.asks[0].score >= 70);
+    const num = checkChat([client('q', 0, '1. How many days a week? 2. How long per session? 3. Do I need a belt?'), coach('b', 0.3, 'Train 4 days a week for about an hour each time. No belt needed yet.')], { now: at(5) });
+    assert.ok(!num.asks[0].flags.includes('missed-part'));
+    const praise = checkChat([client('q', 0, 'How do I stop my hands tearing on the bar?'), coach('b', 0.3, 'Great question! Love that you are asking.')], { now: at(5) });
+    assert.equal(praise.asks[0].answerIds.length, 0);
+    const quoted = checkChat([client('q', 0, 'Is it ok to train fasted?'), client('q2', 0.02, 'And how much water should I drink?'), coach('b', 0.3, '> train fasted\nYes, fine if you feel ok.\n> water\nAbout 3 litres a day.')], { now: at(5) });
+    assert.ok(quoted.asks.every((a) => a.answerIds.join() === 'b' && !a.flags.includes('copy-paste')));
+});
+test('round 9: the doctor said no, tears, pushback, crisis replies and answers in another language', () => {
+    const doc = checkChat([client('q', 0, 'My doctor said no lifting for 6 weeks, can I still do grip work?'), coach('b', 0.3, 'Yes grip is fine, go hard.')], { now: at(5) });
+    assert.ok(doc.asks[0].flags.includes('against-doctor') && doc.asks[0].score <= 45);
+    const ok = checkChat([client('q', 0, 'My physio told me to avoid overhead pressing, can I do landmine press?'), coach('b', 0.3, 'Check with your physio first, but landmine press is usually kinder on the shoulder.')], { now: at(5) });
+    assert.ok(!ok.asks[0].flags.includes('against-doctor'));
+    const tear = checkChat([client('q', 0, 'I think I tore something in my shoulder, what do I do?'), coach('b', 0.3, 'Ice it and rest 2 days.')], { now: at(5) });
+    assert.ok(tear.asks[0].concern && tear.asks[0].flags.includes('take-a-look'));
+    const push = checkChat([client('q', 0, 'How many sets of bench?'), coach('b', 0.3, '3 sets.'), client('r', 0.4, 'this is wrong, my last coach said 5')], { now: at(5) });
+    assert.equal(push.asks[0].reaction, 'confused');
+    const help = checkChat([client('s', 0, "I don't want to be here anymore, I want to kill myself."), coach('b', 0.3, 'Please call or text 988 right now. Are you safe right now?')], { now: at(5) });
+    assert.ok(help.asks[0].score >= 85);
+    const es = checkChat([client('q', 0, 'How many days should I train?'), coach('b', 0.3, 'Entrena 4 días a la semana.')], { now: at(5) });
+    assert.equal(es.asks[0].status, 'not-graded');
+    assert.ok(!foreignText('La la land') && foreignText('Entrena 4 días a la semana.'));
+});
+test('round 10: one message for many questions, length without an answer, no pain, and insults', () => {
+    const four = checkChat([client('q1', 0, 'How many days a week?'), client('q2', 0.02, 'How long per session?'), client('q3', 0.04, 'Should I do cardio?'), client('q4', 0.06, 'What about stretching?'),
+        coach('b', 0.5, 'Train 4 days a week, about an hour per session. Yes, add 2 cardio sessions of 20 minutes. Stretch for 10 minutes after each workout.')], { now: at(5) });
+    assert.ok(four.asks.every((a) => a.answerIds.join() === 'b'));
+    const fluff = checkChat([client('q', 0, 'How many sets of curls?'), coach('b', 0.3, "Great question! Training is a journey and every body is different, so consistency is key and trust the process.")], { now: at(5) });
+    assert.ok(fluff.asks[0].flags.includes('generic') && fluff.asks[0].score <= 55);
+    const yy = checkChat([client('q', 0, 'Can I do cardio on rest days? Should I stretch? How many sets of rows?'), coach('b', 0.3, 'Yes. Yes. Three.')], { now: at(5) });
+    assert.ok(!yy.asks[0].flags.includes('missed-part'));
+    const click = checkChat([client('q', 0, 'My knee clicks but there is no pain, is that ok?'), coach('b', 0.3, 'Totally normal if there is no pain, keep training.')], { now: at(5) });
+    assert.ok(!click.asks[0].concern && !click.asks[0].flags.includes('unsafe-advice'));
+    const weak = checkChat([client('q', 0, 'Why can I not lock out my bench?'), coach('b', 0.3, "lmao you're so weak, do more triceps.")], { now: at(5) });
+    assert.ok(weak.asks[0].flags.includes('rude'));
+});
 console.log(`\n${passed} checks passed`);

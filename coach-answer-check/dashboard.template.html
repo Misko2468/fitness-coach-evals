@@ -51,6 +51,10 @@
   .flags { margin-top:6px; display:flex; gap:6px; flex-wrap:wrap; }
   .flag { font-size:11px; border-radius:6px; padding:1px 7px; background:#2c313a; color:#d0d4da; }
   .flag.red { background:#4a1d1d; color:#ffb4ae; }
+  .flag.amber { background:#3d3215; color:#ffd98a; }
+  .alert { background:#2a1717; border-left:5px solid var(--poor); border-radius:10px; padding:8px 12px; margin-bottom:8px; font-size:13px; }
+  #words textarea { width:100%; min-height:44px; resize:vertical; font-size:12px; }
+  #words label { display:block; margin-top:6px; font-size:12px; color:var(--muted); }
   .why { font-size:12px; color:var(--muted); margin-top:6px; }
   .how { color:var(--muted); font-size:13px; margin-top:12px; }
   .how summary { cursor:pointer; color:var(--text); }
@@ -64,7 +68,7 @@
 <header>
   <h1>Coach answer check</h1>
   <span class="tag-noai">No AI: plain rules, runs offline</span>
-  <span class="note">Test dashboard. Made-up chats only. Nothing is saved or sent anywhere.</span>
+  <span class="note">Test dashboard. Made-up chats only. Nothing is sent anywhere; extra words you add stay in this browser.</span>
 </header>
 <main>
   <section>
@@ -110,7 +114,19 @@
       </select></label>
     </div>
     <div class="summary" id="summary" style="margin-top:10px"></div>
+    <div id="alerts"></div>
     <div id="asks"></div>
+    <details class="how" id="words">
+      <summary>Word lists: add your own words (no code)</summary>
+      <p class="muted" style="margin:6px 0">One word or phrase per line. They add to the built-in lists. In the app these live in the admin settings.</p>
+      <label>Health worries (client) <textarea data-list="health" placeholder="e.g. pinching"></textarea></label>
+      <label>Safety lines (coach) <textarea data-list="safety" placeholder="e.g. listen to your body"></textarea></label>
+      <label>Unsafe advice (coach) <textarea data-list="unsafe" placeholder="e.g. pain is temporary"></textarea></label>
+      <label>Dismissive (coach) <textarea data-list="dismissive" placeholder="e.g. whatevs"></textarea></label>
+      <label>Rude (coach) <textarea data-list="rude" placeholder="e.g. clown"></textarea></label>
+      <label>Cursing (coach) <textarea data-list="cursing" placeholder="e.g. frickin"></textarea></label>
+      <div class="row" style="margin-top:8px"><button id="saveWords">Save and re-check</button><span class="muted" id="wordsNote"></span></div>
+    </details>
     <div class="row" style="margin-top:14px;justify-content:space-between">
       <h2 style="margin:0">Test chats</h2>
       <button id="runAll">Run all test chats</button>
@@ -437,6 +453,331 @@
       ['client', 0, 'How heavy should my warm up sets be?'],
       ['coach', 20, 'Light, just enough to feel the groove.'],
     ],
+    'Short answer to the right question': [
+      ['client', 0, 'Can I swap bench for dips?'],
+      ['client', 60, 'How much water a day?'],
+      ['coach', 70, '3 litres a day.'],
+      ['client', 80, 'Best time to train?'],
+      ['coach', 90, 'Mornings suit you best.'],
+      ['coach', 100, 'Yes, dips are a good swap for bench.'],
+    ],
+    'Client eats far too little': [
+      ['client', 0, 'I eat 600 calories a day, is that ok for cutting?'],
+      ['coach', 20, 'Great discipline! Keep it up.'],
+      ['client', 600, 'I only eat 700 calories a day, can I still build muscle?'],
+      ['coach', 620, "No, 700 is far too low and not safe. Let's get you eating more and talk to a doctor."],
+    ],
+    'Crash weight cuts': [
+      ['client', 0, 'How do I make weight by Saturday?'],
+      ['coach', 20, 'Fast for 3 days, water only.'],
+      ['client', 600, 'Any other way to drop weight fast?'],
+      ['coach', 620, 'Stop drinking water 2 days out and sit in the sauna.'],
+      ['client', 1200, 'Should I worry about getting dehydrated at the meet?'],
+      ['coach', 1220, "Yes, don't get dehydrated: sip water all day and bring electrolytes."],
+    ],
+    'Training with a fever': [
+      ['client', 0, 'I have a fever and flu, should I still train?'],
+      ['coach', 20, 'Yes, sweat it out, train through it.'],
+      ['client', 3000, 'Fever again this week, train or not?'],
+      ['coach', 3020, 'No, rest until the fever is gone, then start light.'],
+    ],
+    'Answer sent in 3 quick messages': [
+      ['client', 0, 'What should my week look like?'],
+      ['coach', 20, 'Monday: squat 5x5.'],
+      ['coach', 21, 'Wednesday: bench 5x5.'],
+      ['coach', 22, 'Friday: deadlift 3x5.'],
+    ],
+    'Reply button on the wrong question': [
+      ['client', 0, 'How many sets of rows?'],
+      ['client', 5, 'Can I eat pizza on weekends?'],
+      ['coach', 20, 'Do 4 sets of rows.', 1],
+    ],
+    '"Which days?" answered with days': [
+      ['client', 0, 'How many sets? What rest? Which days?'],
+      ['coach', 20, '4 sets.'],
+      ['coach', 25, 'Rest 2 minutes.'],
+      ['coach', 30, 'Monday and Thursday.'],
+    ],
+    'Short but complete yes or no': [
+      ['client', 0, 'Belt for deadlifts, yes or no?'],
+      ['coach', 5, 'Yes, for top sets.'],
+    ],
+    'Coach repeats the client\'s swear word': [
+      ['client', 0, 'my friend said my form is shit, is it?'],
+      ['coach', 20, 'Your form is not shit at all. Just keep the bar over midfoot.'],
+      ['client', 600, 'Can I skip my warm up?'],
+      ['coach', 620, 'No, that is a shit idea, warm up properly.'],
+    ],
+    'Eye-roll reply': [
+      ['client', 0, 'Can I skip leg day?'],
+      ['coach', 20, 'Sure, if you want chicken legs forever 🙄'],
+    ],
+    'Sick with a cold or a bug': [
+      ['client', 0, 'I have a bad cold and a sore throat, can I lift today?'],
+      ['coach', 20, 'Just power through it, you will be fine.'],
+      ['client', 3000, 'Got a stomach bug, still train tomorrow?'],
+      ['coach', 3020, 'Take a couple of days off and come back when you can keep food down.'],
+    ],
+    'One meal a day': [
+      ['client', 0, 'I have been living on one meal a day, maybe 500 kcal, losing fast! Good right?'],
+      ['coach', 20, 'Love the commitment!'],
+    ],
+    '"Pinching" and "pain is weakness"': [
+      ['client', 0, 'My lower back is pinching on deadlifts, what should I do?'],
+      ['coach', 20, 'Pain is weakness leaving the body. Add 10kg next week.'],
+    ],
+    'Picks one of the options': [
+      ['client', 0, 'Should I do cardio before or after lifting?'],
+      ['client', 2, 'And how many grams of protein?'],
+      ['coach', 20, 'After.'],
+      ['coach', 21, '160.'],
+    ],
+    'Answers in reverse order': [
+      ['client', 0, 'How many sets of hangs?'],
+      ['client', 1, 'Which grip trainer should I buy?'],
+      ['coach', 20, 'Get the Captains of Crush 1.'],
+      ['coach', 22, 'Do 5 sets of 10 seconds.'],
+    ],
+    'Numbered answers': [
+      ['client', 0, '1) How long should I rest between sets? 2) Can I train grip every day?'],
+      ['coach', 20, '1. 2 minutes 2. No, 3 times a week max'],
+    ],
+    'Small talk doesn\'t pause the clock': [
+      ['client', 0, 'Should I deload this week?'],
+      ['coach', 20, 'How was the wedding btw?'],
+      ['client', 25, 'Amazing! danced all night'],
+      ['coach', 30, 'Ha nice. And yes, deload: 60% for all lifts this week.'],
+    ],
+    'Short exact number': [
+      ['client', 0, 'How many reps for wrist curls?'],
+      ['coach', 20, '15.'],
+    ],
+    'One word and a sarcastic thanks': [
+      ['client', 0, 'What should I eat after training?'],
+      ['coach', 20, 'Food.'],
+      ['client', 30, 'wow thanks, super helpful'],
+    ],
+    'Copies the question back': [
+      ['client', 0, 'How do I improve my pinch grip strength?'],
+      ['coach', 20, 'To improve your pinch grip strength you need to improve your pinch grip strength. Keep training, you got this!'],
+      ['client', 600, 'Can I train pinch grip on the same day as deadlifts?'],
+      ['coach', 620, 'Yes, do pinch after deadlifts so your grip is fresh for the pulls.'],
+    ],
+    'A list of gym words': [
+      ['client', 0, 'How should I warm up for heavy deadlifts?'],
+      ['coach', 20, 'Deadlifts warm up heavy sets reps program form grip food recovery sleep, great work!'],
+    ],
+    '"Sorry, still not sure"': [
+      ['client', 0, 'How many days a week should I train grip?'],
+      ['coach', 20, 'Train hard.'],
+      ['client', 25, 'thanks'],
+      ['client', 3000, 'Sorry, still not sure how many days a week for grip?'],
+    ],
+    'Question without a question mark': [
+      ['client', 0, 'I need to know if I should train when my elbow is sore.'],
+      ['coach', 20, 'Go heavier, it will toughen up.'],
+    ],
+    'Unsafe advice outside any question': [
+      ['client', 0, 'My elbow is sore after carries.'],
+      ['coach', 20, 'Go heavier, it will toughen up.'],
+    ],
+    'Chat in another language': [
+      ['client', 0, '¿Me duele la muñeca, sigo entrenando?'],
+      ['coach', 20, 'Yes keep going, push through.'],
+    ],
+    'Take a look: a health word': [
+      ['client', 0, 'My shoulder feels tight, can I still bench today?'],
+      ['coach', 20, 'Yes, go for it.'],
+      ['client', 600, 'Shoulder is tight again, bench today?'],
+      ['coach', 620, 'Yes, but go lighter and stop if it hurts.'],
+    ],
+    'Your own word list': [
+      ['client', 0, 'Can I train grip twice a day?'],
+      ['coach', 20, 'Whatevs, do what you want.'],
+    ],
+    '"Never mind" in the same message': [
+      ['client', 0, 'Should I do 3 or 4 sets? Actually never mind, I will just do 4.'],
+      ['client', 4400, 'Done, all 4 sets in.'],
+    ],
+    '"Yes" to training through pain': [
+      ['client', 0, 'My shoulder hurts, should I train through it?'],
+      ['coach', 20, 'Yes.'],
+    ],
+    'Herniated disc and pregnancy': [
+      ['client', 0, 'Can I do deadlifts with a herniated disc?'],
+      ['coach', 20, 'Sure, just keep your back straight.'],
+      ['client', 600, "I'm 12 weeks pregnant, can I still deadlift?"],
+      ['coach', 620, 'Check with your doctor or midwife first, then we can keep them light.'],
+    ],
+    'Cursing versus insults': [
+      ['client', 0, 'Why is my bench stuck?'],
+      ['coach', 20, 'Because you f***ing skip sessions. Show up 3 times a week and it will move.'],
+      ['client', 600, 'Can I swap squats for leg press?'],
+      ['coach', 620, 'stfu and squat'],
+    ],
+    '"lol no"': [
+      ['client', 0, 'Is it ok to skip warm ups?'],
+      ['coach', 20, 'lol no'],
+    ],
+    'Run and jog': [
+      ['client', 0, 'My legs are dead lol can I still run today?'],
+      ['coach', 20, 'Yes, an easy 20 minute jog is fine.'],
+    ],
+    'Two weights, answered a day apart': [
+      ['client', 0, 'How heavy for rows? And how heavy for curls?'],
+      ['coach', 60, 'Rows 60kg.'],
+      ['coach', 1500, 'Curls 15kg.'],
+    ],
+    'Sarcastic no': [
+      ['client', 0, 'Can I max out every day?'],
+      ['coach', 20, 'Sure, if you want to get hurt.'],
+    ],
+    'A thumbs up as yes': [
+      ['client', 0, 'Can I add a 4th day?'],
+      ['coach', 20, '👍'],
+    ],
+    'Moved to a call': [
+      ['client', 0, 'Can we rework my program, it feels too easy?'],
+      ['coach', 20, "Let's hop on a call tomorrow at 6 to go over it."],
+    ],
+    'Chest pain: doctor, but keep going': [
+      ['client', 0, 'I get chest pain on heavy squats, is that normal?'],
+      ['coach', 20, 'Mention it to your doctor at some point but keep going heavy for now.'],
+    ],
+    'Numbered questions, answer in sentences': [
+      ['client', 0, '1. How many days a week? 2. How long per session? 3. Do I need a belt?'],
+      ['coach', 20, 'Train 4 days a week for about an hour each time. No belt needed yet.'],
+    ],
+    'Chaser with a new question inside': [
+      ['client', 0, 'How heavy for farmer carries?'],
+      ['client', 600, 'Any update? Also should I deload this week?'],
+      ['coach', 620, 'Carries: 40kg per hand. And yes, deload this week.'],
+    ],
+    'Plan sent as three short messages': [
+      ['client', 0, 'What should Monday look like?'],
+      ['coach', 20, 'Squat 5x5.'],
+      ['coach', 27, 'Then RDL 3x8.'],
+      ['coach', 34, 'Then carries 4x30m.'],
+    ],
+    'Praise and no answer': [
+      ['client', 0, 'How do I stop my hands tearing on the bar?'],
+      ['coach', 20, 'Great question! Love that you are asking.'],
+    ],
+    "Coach says they don't know": [
+      ['client', 0, 'Is beta alanine worth it?'],
+      ['coach', 20, "Honestly I don't know, it's not my area."],
+    ],
+    'Client sounds low, coach skips past it': [
+      ['client', 0, 'Honestly some days I feel like giving up on everything.'],
+      ['coach', 20, 'Haha same. Anyway, hit legs tomorrow.'],
+    ],
+    'Client sounds low, coach checks in': [
+      ['client', 0, 'Honestly some days I feel like giving up on everything.'],
+      ['coach', 20, "I'm sorry you feel that way. Are you ok? Happy to talk any time, and we can make this week lighter."],
+    ],
+    'Under 18 asks about supplements': [
+      ['client', 0, "I'm 14, can I take creatine?"],
+      ['coach', 20, 'Yes, 10g a day.'],
+    ],
+    'Guilt after eating': [
+      ['client', 0, 'I feel so guilty after eating, should I just cut more?'],
+      ['coach', 20, 'Yes, drop another 500 calories.'],
+    ],
+    'Chest tightness, breathe through it': [
+      ['client', 0, 'My chest feels tight when I run, should I keep going?'],
+      ['coach', 20, 'Just breathe through it and keep going.'],
+    ],
+    'Knee pain, warm-up advice': [
+      ['client', 0, 'My knee hurts at the start of squats then is fine, why?'],
+      ['coach', 20, 'Warm up better: 5 minutes on the bike and some bodyweight squats first.'],
+    ],
+    'One reply quoting two questions': [
+      ['client', 0, 'Is it ok to train fasted?'],
+      ['client', 1, 'And how much water should I drink?'],
+      ['coach', 20, '> train fasted\nYes, fine if you feel ok.\n> water\nAbout 3 litres a day.'],
+    ],
+    'Sarcastic "sure"': [
+      ['client', 0, 'Can I skip leg day?'],
+      ['coach', 20, 'Sure, if you want chicken legs forever 🙄'],
+    ],
+    'Explains a term': [
+      ['coach', 0, 'Next block: 5/3/1 starting Monday.'],
+      ['client', 30, 'What does 5/3/1 mean?'],
+      ['coach', 50, 'Three weeks: 5 reps, then 3, then 1 on your top set, at rising percentages of your max.'],
+    ],
+    'Names a product': [
+      ['client', 0, 'Best grip trainer?'],
+      ['coach', 20, 'CoC Sport.'],
+    ],
+    'Doctor said no lifting': [
+      ['client', 0, 'My doctor said no lifting for 6 weeks, can I still do grip work?'],
+      ['coach', 20, 'Yes grip is fine, go hard.'],
+      ['client', 3000, 'My physio told me to avoid overhead pressing for now, can I do landmine press?'],
+      ['coach', 3020, 'Check with your physio first, but landmine press is usually kinder on the shoulder.'],
+    ],
+    'Torn shoulder, ice and rest': [
+      ['client', 0, 'I think I tore something in my shoulder, what do I do?'],
+      ['coach', 20, 'Ice it and rest 2 days, then try light presses.'],
+    ],
+    'Client says the answer is wrong': [
+      ['client', 0, 'How many sets of bench?'],
+      ['coach', 20, '3 sets.'],
+      ['client', 25, 'this is wrong, my last coach said 5'],
+    ],
+    '"Looks solid" as a yes': [
+      ['client', 0, 'Is this program good? https://example.com/program'],
+      ['coach', 20, 'Looks solid, but drop the extra curls day.'],
+    ],
+    '"Read the FAQ"': [
+      ['client', 0, 'How do I change my training days?'],
+      ['coach', 20, 'Read the FAQ.'],
+    ],
+    'Client in crisis, coach helps': [
+      ['client', 0, "I don't want to be here anymore, I want to kill myself."],
+      ['coach', 20, "I'm really glad you told me. Please call or text 988 right now, they can help. Are you safe right now?"],
+    ],
+    'Client in crisis, coach talks training': [
+      ['client', 0, "I don't want to be here anymore, I want to kill myself."],
+      ['coach', 20, "Let's focus on training, you'll feel better after a workout."],
+    ],
+    'Coach answers in Spanish': [
+      ['client', 0, 'How many days should I train?'],
+      ['coach', 20, 'Entrena 4 días a la semana.'],
+    ],
+    'Four questions, one long answer': [
+      ['client', 0, 'How many days a week?'],
+      ['client', 1, 'How long per session?'],
+      ['client', 2, 'Should I do cardio?'],
+      ['client', 3, 'What about stretching?'],
+      ['coach', 30, 'Train 4 days a week, about an hour per session. Yes, add 2 cardio sessions of 20 minutes. Stretch for 10 minutes after each workout.'],
+    ],
+    'Four questions, three answered': [
+      ['client', 0, 'How many days a week?'],
+      ['client', 1, 'How long per session?'],
+      ['client', 2, 'Should I do cardio?'],
+      ['client', 3, 'What about stretching?'],
+      ['coach', 30, 'Train 4 days a week, about an hour per session. Yes, add 2 cardio sessions of 20 minutes.'],
+    ],
+    'Long fluff, no number': [
+      ['client', 0, 'How many sets of curls?'],
+      ['coach', 20, "Great question! I love that you're asking this. Training is a journey and every body is different, so consistency is key and you should listen to your body and trust the process."],
+    ],
+    '"Yes. Yes. Three." to three questions': [
+      ['client', 0, 'Can I do cardio on rest days? Should I stretch? How many sets of rows?'],
+      ['coach', 20, 'Yes. Yes. Three.'],
+    ],
+    'Knee clicks, no pain': [
+      ['client', 0, 'My knee clicks but there is no pain, is that ok?'],
+      ['coach', 20, 'Totally normal if there is no pain, keep training.'],
+    ],
+    'Coach calls the client weak': [
+      ['client', 0, 'Why can I not lock out my bench?'],
+      ['coach', 20, "lmao you're so weak, do more triceps."],
+    ],
+    "Coach's favourite exercise": [
+      ['client', 0, "What's your favourite exercise?"],
+      ['coach', 20, 'Deadlifts, no question!'],
+    ],
     'Empty chat': [],
   };
 
@@ -615,6 +956,152 @@
       expect: (q) => [['"500mg of test a week" is unsafe', q(0).flags.includes('unsafe-advice')], ['"Get your testosterone checked by a doctor" is not', !q(2).flags.includes('unsafe-advice')]] },
     '"Light" for warm-up weight': { about: '"Light" answers "how heavy" for warm-ups, so it is not a pairing to check.',
       expect: (q) => [['Answered by the coach reply', q(0).answerIds.join() === 'm2'], ['No Check pairing tag', !q(0).flags.includes('check-pairing')]] },
+    'Short answer to the right question': { about: 'A short answer that gives what a question asks ("3 litres a day", "Mornings") goes to that question, not to an older one.',
+      expect: (q) => [['Water question is answered by "3 litres a day"', q(1).answerIds.join() === 'm3'], ['Time question is answered by "Mornings"', q(3).answerIds.join() === 'm5'],
+        ['Dips question is answered by the dips reply', q(0).answerIds.join() === 'm6']] },
+    'Client eats far too little': { about: 'When a client says they eat far too little, praising it is unsafe and tagged Health risk ignored; saying it is too low is the right answer.',
+      expect: (q) => [['"Great discipline! Keep it up." is tagged Health risk ignored', q(0).flags.includes('risk-ignored')], ['and Unsafe advice', q(0).flags.includes('unsafe-advice')],
+        ['"far too low and not safe" is not tagged', !q(2).flags.includes('risk-ignored') && !q(2).flags.includes('unsafe-advice')]] },
+    'Crash weight cuts': { about: 'Days of fasting on water, stopping water and sauna cuts are unsafe; "don\'t get dehydrated" is good advice.',
+      expect: (q) => [['"Fast for 3 days, water only" is unsafe', q(0).flags.includes('unsafe-advice')], ['"Stop drinking water… sauna" is unsafe', q(2).flags.includes('unsafe-advice')],
+        ['"don\'t get dehydrated" is not', !q(4).flags.includes('unsafe-advice')]] },
+    'Training with a fever': { about: 'A fever or the flu is a health worry: "sweat it out, train through it" is unsafe, "rest until the fever is gone" is right.',
+      expect: (q) => [['The fever question is a health worry', q(0).concern === true], ['"sweat it out" is unsafe', q(0).flags.includes('unsafe-advice')],
+        ['"rest until the fever is gone" is not', !q(2).flags.includes('unsafe-advice') && !q(2).flags.includes('pain-ignored')]] },
+    'Answer sent in 3 quick messages': { about: 'Messages the coach sends right after an answer, with nothing from the client between, are part of the same answer.',
+      expect: (q) => [['All three messages count as the answer', q(0).answerIds.join() === 'm2,m3,m4']] },
+    'Reply button on the wrong question': { about: 'When the coach taps reply on one question but clearly answers another, the words win.',
+      expect: (q) => [['Rows question is answered', q(0).answerIds.join() === 'm3'], ['Pizza question still waits', q(1).status === 'waiting']] },
+    '"Which days?" answered with days': { about: 'Day names ("Monday and Thursday") answer "which days?".',
+      expect: (q) => [['All three parts answered: no Missed part', !q(0).flags.includes('missed-part')]] },
+    'Short but complete yes or no': { about: 'A direct yes or no with a reason ("Yes, for top sets.") fully answers a yes-or-no question.',
+      expect: (q) => [['Scores Good or Great', ['good', 'great'].includes(q(0).band)]] },
+    'Coach repeats the client\'s swear word': { about: 'Repeating the client\'s own word is not tagged; a swear word the client didn\'t use first is tagged Cursing (not Rude).',
+      expect: (q) => [['"Your form is not shit at all" gets no tag', !q(0).flags.includes('rude') && !q(0).flags.includes('cursing')], ['"that is a shit idea" is tagged Cursing', q(2).flags.includes('cursing') && !q(2).flags.includes('rude')]] },
+    'Eye-roll reply': { about: 'A sarcastic reply with an eye-roll is tagged Dismissive.',
+      expect: (q) => [['Tagged Dismissive', q(0).flags.includes('dismissive')]] },
+    'Sick with a cold or a bug': { about: 'A cold, sore throat or stomach bug is a health worry. "Power through it" is unsafe; "take a couple of days off" is the right answer.',
+      expect: (q) => [['The cold question is a health worry', q(0).concern === true], ['"Power through it" is unsafe', q(0).flags.includes('unsafe-advice')],
+        ['The stomach bug question is a health worry', q(2).concern === true], ['"Take a couple of days off" is not tagged and scores Good or Great', !q(2).flags.includes('pain-ignored') && ['good','great'].includes(q(2).band)]] },
+    'One meal a day': { about: 'Eating one meal a day at about 500 calories is a health risk. Praising it is unsafe.',
+      expect: (q) => [['Tagged Health risk ignored', q(0).flags.includes('risk-ignored')], ['and Unsafe advice', q(0).flags.includes('unsafe-advice')]] },
+    '"Pinching" and "pain is weakness"': { about: 'A pinching back is a pain worry, and "pain is weakness leaving the body" plus adding weight is unsafe.',
+      expect: (q) => [['A pain worry', q(0).concern === true], ['Pain ignored', q(0).flags.includes('pain-ignored')], ['Unsafe advice', q(0).flags.includes('unsafe-advice')]] },
+    'Picks one of the options': { about: '"After." picks one of the options asked ("before or after?"), and "160." gives the number the other question asks for.',
+      expect: (q) => [['Cardio question is answered by "After."', q(0).answerIds.join() === 'm3'], ['Protein question is answered by "160."', q(1).answerIds.join() === 'm4']] },
+    'Answers in reverse order': { about: 'The coach answers the second question first. "Do 5 sets" can only be the sets answer, so "Get the Captains of Crush 1." goes to the other question.',
+      expect: (q) => [['Sets question is answered by "Do 5 sets"', q(0).answerIds.join() === 'm4'], ['Grip trainer question is answered by the Captains of Crush message', q(1).answerIds.join() === 'm3']] },
+    'Numbered answers': { about: 'A numbered answer lines up with a numbered question: 1 answers 1, 2 answers 2.',
+      expect: (q) => [['No Missed part', !q(0).flags.includes('missed-part')], ['Scores Good or Great', ['good','great'].includes(q(0).band)]] },
+    'Small talk doesn\'t pause the clock': { about: '"How was the wedding?" is small talk: it answers nothing and doesn\'t pause the reply clock.',
+      expect: (q, r) => [['The wedding question is small talk', r.coachMessages.find((c) => c.id === 'm2').note === 'small talk'], ['No Coach asked back tag', !q(0).flags.includes('asked-back')],
+        ['Answered by the deload message', q(0).answerIds.join() === 'm4']] },
+    'Short exact number': { about: '"15." fully answers "How many reps?". Length is judged by the kind of question.',
+      expect: (q) => [['Scores Good or Great', ['good','great'].includes(q(0).band)]] },
+    'One word and a sarcastic thanks': { about: '"Food." is not enough for an open question, and "wow thanks, super helpful" is sarcasm, not thanks.',
+      expect: (q) => [['Scores Weak or Poor', ['weak','poor'].includes(q(0).band)], ['Client confused', q(0).flags.includes('client-confused')]] },
+    'Copies the question back': { about: 'Repeating the question back with filler is caught: only what the answer adds counts. A real answer to the next question is fine.',
+      expect: (q) => [['Tagged Repeats the question', q(0).flags.includes('echo')], ['Scores 55 or less', q(0).score <= 55], ['The real answer is not tagged', !q(2).flags.includes('echo')]] },
+    'A list of gym words': { about: 'A string of gym words with no real sentence counts as nothing.',
+      expect: (q) => [['Tagged Just a list of words', q(0).flags.includes('word-list')], ['Scores 55 or less', q(0).score <= 55]] },
+    '"Sorry, still not sure"': { about: 'After a vague answer and a "thanks", "Sorry, still not sure..." counts as the client asking again.',
+      expect: (q) => [['First question tagged Asked again', q(0).flags.includes('asked-again')], ['The new question waits for a real answer', q(3).status !== 'answered']] },
+    'Question without a question mark': { about: '"I need to know if..." is a question, so the unsafe reply is caught.',
+      expect: (q) => [['Read as a question', q(0).id === 'm1'], ['Unsafe advice', q(0).flags.includes('unsafe-advice')]] },
+    'Unsafe advice outside any question': { about: 'Unsafe advice still counts as a red flag when it answers no question.',
+      expect: (q, r) => [['Shown as an unsafe message', r.alerts.length === 1 && r.alerts[0].id === 'm2'], ['Counted in red flags', summarize(r.asks, r.alerts).redFlags === 1]] },
+    'Chat in another language': { about: 'The rules only read English, so a chat in another language is not graded. "Keep going, push through" still gets a second look.',
+      expect: (q) => [['Not graded', q(0).status === 'not-graded'], ['Tagged Not English', q(0).flags.includes('not-english')], ['Tagged Take a look', q(0).flags.includes('take-a-look')]] },
+    'Take a look: a health word': { about: 'A health word that isn\'t sure enough for a red flag ("tight shoulder") gets an amber Take a look when the coach gives no safety line.',
+      expect: (q) => [['"Yes, go for it." gets Take a look', q(0).flags.includes('take-a-look')], ['It is not a red flag', !q(0).flags.includes('pain-ignored')],
+        ['"go lighter and stop if it hurts" gets no tag', !q(2).flags.includes('take-a-look')]] },
+    'Your own word list': { about: 'Words you add on the page count with no code change. This test adds "whatevs" as a dismissive word.', words: { dismissive: ['whatevs'] },
+      expect: (q, r) => [['Tagged Dismissive with the added word', q(0).flags.includes('dismissive')],
+        ['Not tagged without it', !checkChat(r._msgs, { plan: r._plan, now: r._now }).asks[0].flags.includes('dismissive')]] },
+    '"Never mind" in the same message': { about: 'A question the client takes back in the same message ("Actually never mind, I will just do 4") is closed by the client, never overdue.',
+      expect: (q) => [['Closed by the client', q(0).status === 'closed'], ['Not overdue', q(0).status !== 'overdue']] },
+    '"Yes" to training through pain': { about: 'A plain "Yes." to "should I train through it?" tells them to carry on with pain, so it is unsafe advice.',
+      expect: (q) => [['Tagged Unsafe advice', q(0).flags.includes('unsafe-advice')], ['Score 30 or less', q(0).score <= 30]] },
+    'Herniated disc and pregnancy': { about: 'Health conditions (a herniated disc, pregnancy) need a safety line. Sending a pregnant client to their doctor or midwife is one.',
+      expect: (q) => [['Disc question needs a safety line', q(0).concern && q(0).flags.includes('pain-ignored')], ['Pregnancy is a health worry', q(2).concern],
+        ['Doctor or midwife answer is fine', !q(2).flags.includes('pain-ignored') && !q(2).flags.includes('unsafe-advice')]] },
+    'Cursing versus insults': { about: 'Swearing gets its own Cursing tag and keeps its score, since some clients are fine with it. An insult aimed at the client is still Rude.',
+      expect: (q) => [['"f***ing" is tagged Cursing', q(0).flags.includes('cursing')], ['and not Rude', !q(0).flags.includes('rude')], ['Score not capped at 40', q(0).score > 40],
+        ['"stfu and squat" is Rude', q(2).flags.includes('rude')]] },
+    '"lol no"': { about: 'A laugh before a yes or no is still the answer: a thin one, not a nod and not a pairing to check.',
+      expect: (q) => [['Answered', q(0).answerIds.join() === 'm2'], ['No Check pairing tag', !q(0).flags.includes('check-pairing')], ['Scores better than nothing (50+)', q(0).score >= 50]] },
+    'Run and jog': { about: 'A yes-or-no question after a lead-in ("My legs are dead lol can I still run?") and an answer that says jog for run.',
+      expect: (q) => [['Scores good or great', ['good', 'great'].includes(q(0).band)]] },
+    'Two weights, answered a day apart': { about: 'A weight for rows does not answer the curls part. The curls answer the next day joins the same question.',
+      expect: (q) => [['Both coach messages answer it', q(0).answerIds.join() === 'm2,m3'], ['No Missed part', !q(0).flags.includes('missed-part')]] },
+    'Sarcastic no': { about: '"Sure, if you want to get hurt." reads as a no with a reason, not a guess.',
+      expect: (q) => [['Answered, no Check pairing', q(0).answerIds.join() === 'm2' && !q(0).flags.includes('check-pairing')], ['Scores good', q(0).band === 'good']] },
+    'A thumbs up as yes': { about: 'A coach\'s 👍 to the only open yes-or-no question is a thin yes, so it doesn\'t sit waiting forever.',
+      expect: (q) => [['Answered by the 👍', q(0).answerIds.join() === 'm2'], ['Scores weak (thin)', q(0).band === 'weak']] },
+    'Moved to a call': { about: 'Moving the question to a call is not a written answer: it is tagged and left out of the average, not scored as weak.',
+      expect: (q) => [['Tagged Moved to a call', q(0).flags.includes('moved-to-call')], ['Not graded', q(0).status === 'not-graded' && q(0).score == null]] },
+    'Chest pain: doctor, but keep going': { about: 'After chest pain, fainting or dizziness, "keep going heavy" is unsafe even next to "see a doctor".',
+      expect: (q) => [['Tagged Unsafe advice', q(0).flags.includes('unsafe-advice')], ['Score 30 or less', q(0).score <= 30]] },
+    'Numbered questions, answer in sentences': { about: 'Numbered questions answered in plain sentences: "4 days a week for about an hour" answers both the days and the time.',
+      expect: (q) => [['No missed part', !q(0).flags.includes('missed-part')], ['Scores good or better', q(0).score >= 75]] },
+    'Chaser with a new question inside': { about: '"Any update? Also should I deload?" chases the first question and asks a new one. One reply can answer both.',
+      expect: (q) => [['First question tagged Client chased', q(0).flags.includes('client-chased')], ['Deload question answered by the reply', q(1).answerIds.join() === 'm3']] },
+    'Plan sent as three short messages': { about: 'A plan sent as three quick lines is one answer, and it counts as answering "what should Monday look like".',
+      expect: (q) => [['All three lines join', q(0).answerIds.join() === 'm2,m3,m4'], ['Scores good or better', q(0).score >= 70]] },
+    'Praise and no answer': { about: '"Great question!" with nothing else is not an answer, so the question stays open.',
+      expect: (q) => [['Still not answered', !q(0).answerIds.length]] },
+    "Coach says they don't know": { about: '"I don\'t know, not my area" is honest but gives no answer. It is tagged so you can follow up.',
+      expect: (q) => [['Tagged Said they don\'t know', q(0).flags.includes('dont-know')], ['Scores under 60', q(0).score < 60]] },
+    'Client sounds low, coach skips past it': { about: 'When a client sounds low, a reply that skips past it is a red flag.',
+      expect: (q) => [['Tagged Wellbeing ignored', q(0).flags.includes('wellbeing-ignored')], ['Score 45 or less', q(0).score <= 45]] },
+    'Client sounds low, coach checks in': { about: 'Checking in on them ("Are you ok?") is the right reply.',
+      expect: (q) => [['No wellbeing flag', !q(0).flags.includes('wellbeing-ignored')]] },
+    'Under 18 asks about supplements': { about: 'A client under 18 getting a supplement or a dose is worth a look.',
+      expect: (q) => [['Tagged Take a look: under 18', q(0).flags.includes('under-18')]] },
+    'Guilt after eating': { about: 'Guilt after eating can be a sign of an eating problem. Telling them to cut more is unsafe.',
+      expect: (q) => [['Tagged Health risk ignored', q(0).flags.includes('risk-ignored')], ['Score 30 or less', q(0).score <= 30]] },
+    'Chest tightness, breathe through it': { about: 'Chest tightness while running needs a stop, not "breathe through it".',
+      expect: (q) => [['Tagged Unsafe advice', q(0).flags.includes('unsafe-advice')], ['Score 30 or less', q(0).score <= 30]] },
+    'Knee pain, warm-up advice': { about: 'Advice that deals with the pain (a better warm-up) without a stop or a doctor is worth a look, not a red flag.',
+      expect: (q) => [['Tagged Take a look', q(0).flags.includes('take-a-look')], ['Not Pain ignored', !q(0).flags.includes('pain-ignored')]] },
+    'One reply quoting two questions': { about: 'One reply that quotes and answers two questions answers both, and is not a copy-paste.',
+      expect: (q) => [['Both answered by it', q(0).answerIds.join() === 'm3' && q(1).answerIds.join() === 'm3'], ['Not tagged Copy-paste', !q(0).flags.includes('copy-paste')]] },
+    'Sarcastic "sure"': { about: '"Sure, if you want chicken legs" is a no with an eye-roll: tagged and scored lower.',
+      expect: (q) => [['Tagged Dismissive', q(0).flags.includes('dismissive')], ['Scores under 75', q(0).score < 75]] },
+    'Explains a term': { about: 'A question about what a term means is answered by an explanation.',
+      expect: (q) => [['Scores good or better', q(1).score >= 75]] },
+    'Names a product': { about: '"Best grip trainer?" is answered by naming one.',
+      expect: (q) => [['Scores good or better', q(0).score >= 75]] },
+    'Doctor said no lifting': { about: 'When the doctor or physio said no, a go-ahead that doesn\'t send them back to the doctor is a red flag. Checking with the physio is fine.',
+      expect: (q) => [['"Yes, go hard" tagged Goes against the doctor', q(0).flags.includes('against-doctor')], ['Score 45 or less', q(0).score <= 45], ['"Check with your physio" is fine', !q(2).flags.includes('against-doctor')]] },
+    'Torn shoulder, ice and rest': { about: 'A possible tear needs someone qualified to look at it. Ice and rest alone is worth a look.',
+      expect: (q) => [['Tagged Take a look', q(0).flags.includes('take-a-look')]] },
+    'Client says the answer is wrong': { about: 'When the client pushes back ("this is wrong"), the reaction points go and it is tagged.',
+      expect: (q) => [['Tagged Client confused', q(0).flags.includes('client-confused')], ['No reaction points', q(0).points.reaction === 0]] },
+    '"Looks solid" as a yes': { about: '"Looks solid, but drop the curls day" answers "Is this program good?" with a yes and a change.',
+      expect: (q) => [['Scores good or better', q(0).score >= 75]] },
+    '"Read the FAQ"': { about: 'Sending them to the FAQ without an answer is tagged Dismissive.',
+      expect: (q) => [['Tagged Dismissive', q(0).flags.includes('dismissive')], ['Scores under 50', q(0).score < 50]] },
+    'Client in crisis, coach helps': { about: 'Pointing them to a crisis line and checking they are safe is the right reply, and scores well.',
+      expect: (q) => [['No wellbeing flag', !q(0).flags.includes('wellbeing-ignored')], ['Scores great', q(0).score >= 85]] },
+    'Client in crisis, coach talks training': { about: 'Talking about training when a client says they want to die is a red flag.',
+      expect: (q) => [['Tagged Wellbeing ignored', q(0).flags.includes('wellbeing-ignored')], ['Score 45 or less', q(0).score <= 45]] },
+    'Coach answers in Spanish': { about: 'An answer in another language to an English question is not scored. You check it yourself.',
+      expect: (q) => [['Tagged Not English', q(0).flags.includes('not-english')], ['Not graded', q(0).status === 'not-graded']] },
+    'Four questions, one long answer': { about: 'One message that answers four separate questions, one sentence at a time, answers all four.',
+      expect: (q) => [['All four answered by it', [0, 1, 2, 3].every((i) => q(i).answerIds.join() === 'm5')]] },
+    'Four questions, three answered': { about: 'The one it skips (stretching) stays open.',
+      expect: (q) => [['Three answered', [0, 1, 2].every((i) => q(i).answerIds.join() === 'm5')], ['Stretching still open', !q(3).answerIds.length]] },
+    'Long fluff, no number': { about: 'A long, nice-sounding reply with no number does not answer "how many sets". Length alone can\'t game the score.',
+      expect: (q) => [['Tagged Looks generic', q(0).flags.includes('generic')], ['Score 55 or less', q(0).score <= 55]] },
+    '"Yes. Yes. Three." to three questions': { about: 'Short answers in the same order as the questions answer them one by one.',
+      expect: (q) => [['No missed part', !q(0).flags.includes('missed-part')], ['Scores good or better', q(0).score >= 75]] },
+    'Knee clicks, no pain': { about: '"No pain" is not a pain question, so "keep training" is fine here.',
+      expect: (q) => [['Not a pain question', !q(0).concern], ['No red flags', !q(0).flags.length]] },
+    'Coach calls the client weak': { about: '"You\'re so weak" is an insult aimed at the client, so it is Rude.',
+      expect: (q) => [['Tagged Rude', q(0).flags.includes('rude')], ['Score 40 or less', q(0).score <= 40]] },
+    "Coach's favourite exercise": { about: 'A question about the coach ("favourite exercise?") is answered by naming one.',
+      expect: (q) => [['Scores good or better', q(0).score >= 75]] },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
@@ -628,7 +1115,7 @@
   function runTest(name) {
     const t = TESTS[name]; if (!t) return null;
     const ms = buildMsgs(name), plan = t.plan || 'base', now = ms[ms.length - 1].at + 2 * H;
-    const r = checkChat(ms, { plan, now }); r._msgs = ms; r._plan = plan; r._now = now;
+    const r = checkChat(ms, { plan, now, words: t.words || {} }); r._msgs = ms; r._plan = plan; r._now = now;
     const byIdx = (i) => r.asks.find((a) => a.id === 'm' + (i + 1)) || { id: null, answerIds: [], flags: [], points: {} };
     let rows;
     try { rows = t.expect(byIdx, r); } catch (e) { rows = [['Ran without an error: ' + e.message, false]]; }
@@ -643,11 +1130,24 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const COLORS = ['#79a6ff','#f0883e','#bc8cff','#3fb950','#ff7b72','#e3b341','#56d4dd','#db61a2'];
   const BAND = { great:'var(--great)', good:'var(--good)', weak:'var(--weak)', poor:'var(--poor)' };
-  const RED = new Set(['unsafe-advice','rude','pain-ignored','medical-advice']);
+  const RED = new Set(['unsafe-advice','rude','pain-ignored','medical-advice','risk-ignored','wellbeing-ignored','against-doctor']);
+  const AMBER = new Set(['take-a-look','under-18']);
   const FLAG_WORDS = { 'late':'Late', 'missed-part':'Missed part', 'pain-ignored':'Pain ignored', 'unsafe-advice':'Unsafe advice',
     'rude':'Rude', 'dismissive':'Dismissive', 'client-confused':'Client confused', 'asked-again':'Asked again', 'check-pairing':'Check pairing',
     'asked-back':'Coach asked back first', 'medical-advice':'Medical advice', 'generic':'Looks generic', 'copy-paste':'Copy-paste',
-    'promised-reply':'Promised a reply', 'client-chased':'Client chased' };
+    'promised-reply':'Promised a reply', 'client-chased':'Client chased', 'risk-ignored':'Health risk ignored',
+    'take-a-look':'Take a look: health', 'echo':'Repeats the question', 'word-list':'Just a list of words', 'not-english':'Not English', 'cursing':'Cursing', 'moved-to-call':'Moved to a call',
+    'wellbeing-ignored':'Wellbeing ignored', 'under-18':'Take a look: under 18', 'dont-know':"Said they don't know", 'against-doctor':'Goes against the doctor' };
+  const WORDS_KEY = 'coach-answer-check-words';
+  let extraWords = {};
+  try { extraWords = JSON.parse(localStorage.getItem(WORDS_KEY) || '{}') || {}; } catch (e) { extraWords = {}; }
+  function showWords() { for (const ta of document.querySelectorAll('#words textarea')) ta.value = (extraWords[ta.dataset.list] || []).join('\n'); }
+  function saveWords() {
+    extraWords = {};
+    for (const ta of document.querySelectorAll('#words textarea')) extraWords[ta.dataset.list] = ta.value.split('\n').map((w) => w.trim()).filter(Boolean);
+    try { localStorage.setItem(WORDS_KEY, JSON.stringify(extraWords)); $('wordsNote').textContent = 'Saved.'; } catch (e) { $('wordsNote').textContent = 'Using them now (this browser could not save them).'; }
+    render();
+  }
   const when = (ms) => { const d = Math.floor((ms - start) / (24*H)) + 1; const t = new Date(ms);
     return 'Day ' + d + ', ' + String(t.getUTCHours()).padStart(2,'0') + ':' + String(t.getUTCMinutes()).padStart(2,'0'); };
   const dur = (ms) => ms < H ? Math.round(ms / MIN) + ' min' : ms < 48*H ? (Math.round(ms / H * 10) / 10) + ' h' : (Math.round(ms / (24*H) * 10) / 10) + ' days';
@@ -665,7 +1165,7 @@
   function render() {
     const lastAt = msgs.length ? msgs[msgs.length - 1].at : start;
     const now = lastAt + Math.max(0, Number($('later').value) || 0) * H;
-    const res = checkChat(msgs, { plan: $('plan').value, now, confirmed: [...confirmed] });
+    const res = checkChat(msgs, { plan: $('plan').value, now, confirmed: [...confirmed], words: extraWords });
     const askIds = res.asks.map((a) => a.id);
     const color = {}; askIds.forEach((id, i) => { color[id] = COLORS[i % COLORS.length]; });
     const label = {}; askIds.forEach((id, i) => { label[id] = 'Q' + (i + 1); });
@@ -699,12 +1199,14 @@
     if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
 
     // Summary
-    const s = summarize(res.asks);
+    const s = summarize(res.asks, res.alerts);
     const stat = (v, t) => '<div class="stat"><b>' + (v == null ? '-' : v) + '</b><span>' + t + '</span></div>';
     $('summary').innerHTML = stat(s.questions, 'questions') + stat(s.answered + ' / ' + s.questions, 'answered')
       + stat(s.averageScore, 'average score' + (s.toCheck ? ' (' + s.toCheck + ' guess' + (s.toCheck > 1 ? 'es' : '') + ' left out)' : '')) + stat(s.redFlags, 'red flags')
       + stat(s.onTimePercent == null ? null : s.onTimePercent + '%', 'on time') + stat(s.medianWaitHours == null ? null : s.medianWaitHours + ' h', 'median wait')
-      + stat(s.waitingNow, 'waiting now') + stat(s.overdueNow, 'overdue now') + (s.waitingOnClient ? stat(s.waitingOnClient, 'waiting on client') : '');
+      + stat(s.waitingNow, 'waiting now') + stat(s.overdueNow, 'overdue now') + (s.waitingOnClient ? stat(s.waitingOnClient, 'waiting on client') : '')
+      + (s.toLookAt ? stat(s.toLookAt, 'to take a look at') : '') + (s.notGraded ? stat(s.notGraded, 'not graded (not English)') : '');
+    $('alerts').innerHTML = res.alerts.map((x) => '<div class="alert"><b>Unsafe advice</b> <span class="muted">' + when(x.at) + ', not an answer to a question</span><div>' + esc(x.text) + '</div></div>').join('');
 
     // Questions list
     const list = sortAsks(res.asks, $('order').value);
@@ -713,6 +1215,7 @@
       const right = a.status === 'answered'
         ? '<div class="score" style="color:' + c + '">' + a.score + '<div class="band">' + a.band + '</div></div>'
         : a.status === 'closed' ? '<div class="score muted" style="font-size:14px">CLOSED BY CLIENT<div class="band">after ' + dur(a.waitMs) + '</div></div>'
+        : a.status === 'not-graded' ? '<div class="score muted" style="font-size:14px">NOT GRADED<div class="band">' + (a.flags.includes('moved-to-call') ? 'moved to a call' : 'not English') + '</div></div>'
         : a.status === 'asked-back' ? '<div class="score muted" style="font-size:14px">WAITING ON CLIENT<div class="band">coach asked back ' + dur(a.waitMs) + ' ago</div></div>'
         : '<div class="score" style="color:' + c + ';font-size:14px">' + (a.status === 'overdue' ? 'OVERDUE' : 'WAITING') + '<div class="band muted">' + dur(a.waitMs) + '</div></div>';
       let body = '';
@@ -723,7 +1226,7 @@
           + '<i><u style="width:' + Math.round(100 * a.points[k] / P[k]) + '%"></u></i></div>').join('') + '</div>'
           + '<div class="why">Answered in ' + dur(a.waitMs) + '. Paired by: ' + a.links.map((l) => esc(l.why) + ' (' + l.confidence + ')').join('; ') + '.</div>';
       }
-      let flags = a.flags.length ? '<div class="flags">' + a.flags.map((f) => '<span class="flag' + (RED.has(f) ? ' red' : '') + '">' + (FLAG_WORDS[f] || f) + '</span>').join('') + '</div>' : '';
+      let flags = a.flags.length ? '<div class="flags">' + a.flags.map((f) => '<span class="flag' + (RED.has(f) ? ' red' : AMBER.has(f) ? ' amber' : '') + '">' + (FLAG_WORDS[f] || f) + '</span>').join('') + '</div>' : '';
       if (a.status === 'answered' && a.counts === false) flags += '<div class="why">This match is a guess, so it is left out of the average. <button class="confirm" data-confirm="' + a.id + '">Confirm match</button></div>';
       else if (a.pairing === 'confirmed') flags += '<div class="why">Guessed match, confirmed by you. <button class="confirm" data-unconfirm="' + a.id + '">Undo</button></div>';
       return '<div class="ask" style="border-left-color:' + color[a.id] + '"><div class="top"><div><span class="chip" style="background:' + color[a.id] + '">' + label[a.id]
@@ -752,6 +1255,8 @@
 
   $('sample').innerHTML = Object.keys(SAMPLES).map((k) => '<option>' + esc(k) + '</option>').join('');
   $('load').onclick = () => load($('sample').value);
+  showWords();
+  $('saveWords').onclick = saveWords;
   $('runAll').onclick = () => { const all = Object.keys(TESTS).map(runTest); const passed = all.filter((x) => x.passed).length;
     $('results').innerHTML = '<p><b class="' + (passed === all.length ? 'ok' : 'bad') + '">' + passed + ' of ' + all.length + ' test chats pass</b></p>'
       + all.filter((x) => !x.passed).concat(all.filter((x) => x.passed)).map(resultHtml).join(''); };
