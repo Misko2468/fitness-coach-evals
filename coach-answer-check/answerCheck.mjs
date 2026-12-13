@@ -174,11 +174,17 @@ const yesNoText = (t) => {
     const x = clean(t).replace(/^\s*\d[.)]\s*/, '');
     if (THUMBS.test(x) || OK_YES.test(x)) return 'yes';
     if (SARCASTIC_NO.test(x)) return 'no, ' + x;
+    // "For your top sets yes, so your grip..." : a short lead-in before the yes or no.
+    const lead = /^((?:for|on|with|in|at|during|honestly|tbh|short answer|in short|for you|for now)\b[^,.!?]{0,30}?)[,\s]+(yes|yeah|yep|no|nope|nah)\b[,.!]?\s*(.*)$/i.exec(x);
+    if (lead) return lead[2] + ', ' + lead[1] + ' ' + lead[3];
     const y = x.replace(/^\s*((lol|lmao|haha\w*|ha|tbh|honestly|bro|man|dude|well|hmm+|um+|ok|okay)[\s,.!]+)+/i, '');
     // "Looks solid, but..." to "Is this program good?" is a yes.
     return /^(it |that |this )?(looks|seems|sounds|is|'?s) (good|solid|great|fine|ok|okay|decent|perfect|spot on)\b|^(it'?s|that'?s|this is) (good|solid|great|fine|ok|okay|decent|perfect|spot on)\b/i.test(y) ? 'yes, ' + y : y;
 };
 const CLEAR_YES_NO = /^\s*(yes|yeah|yep|yup|no|nope|nah|definitely|absolutely|not yet|of course|sure)\b/i;
+// "Yes, it works." has no real reason in it; "Yes, for top sets." does.
+const EMPTY_REASON = new Set(['work', 'works', 'worth', 'good', 'fine', 'great', 'ok', 'okay', 'definitely', 'totally', 'course', 'sure', 'yes', 'no', 'nope', 'nah', 'yeah', 'yep', 'absolutely', 'deal', 'help', 'helps', 'bad', 'idea']);
+const hasReason = (t) => stems(t).filter((w) => !filler().has(w) && !EMPTY_REASON.has(w)).length >= 1;
 // "Stick with 4 days for now": the answer picks for them without saying yes or no.
 const IMPLICIT_CHOICE = /^\s*(stick (with|to)|keep (it|to|with|doing|going with)|stay (with|on|at)|hold off|wait (until|till|for|a)|skip (it|that)|no need|don'?t|do not|go with|i'?d (go|stick|keep|stay|wait|skip|hold)|better to|instead|rest (until|up|today|for|this week)|take (it|a few days|a day|the day|the week|today) off|sit (it|this|that) out)\b/i;
 // "Can you send my plan?", "Where is my program?", "Any update on my program?": a request that "Sent!" or "Check your inbox" answers.
@@ -188,6 +194,9 @@ const FULFILLED = /\b(sent|sending|just sent|sending it|i'?ll send|will send|don
 const TAG_Q = /\b(right|yeah|correct|true|isn'?t it|aren'?t they|don'?t they|innit)\s*\?*\s*$/i;
 // The answer is in something the rules can't read.
 const MEDIA_ONLY = /^\s*\[(voice note|voice message|audio|photo|picture|image|video|attachment|file|sticker|gif)\]\s*$/i;
+// "Hips lower." to "How do I fix my deadlift setup?": a short form cue is a real, if thin, answer.
+const CUE = /\b(lower|higher|wider|narrower|tighter|closer|slower|faster|back|forward|down|up|neutral|straight|brace|squeeze|drive|chest|hips?|knees?|elbows?|bar|feet|heels?|toes|shoulders?|lats?|glutes?|core|grip|wrists?)\b/gi;
+const FORM_Q = /\bhow (do|can|should) i (fix|improve|correct|clean up|sort|stop)\b|\bwhat'?s wrong with (my|the)\b/i;
 // "When should I test my max?" is answered by a time: "End of the block, in 3 weeks".
 const WHEN_Q = /^(so |and |but )?when\b|\bwhen (should|do|can|could|will|would|is|are)\b/i;
 const WHEN_A = /\b(in (a|an|\d+|two|three|four|five|six|a few|a couple( of)?) (days?|weeks?|months?|sessions?)|next (week|month|block|session|time)|(at the )?(end|start|beginning) of (the|this|your|next)|after (the|this|your|each|every)|before (the|this|your|each|every)|once (you|your|the)|tomorrow|tonight|today|this (week|weekend|month)|(mon|tues|wednes|thurs|fri|satur|sun)days?|mornings?|evenings?|\d\s*(am|pm)|\d+ (days?|weeks?|months?))\b/i;
@@ -849,7 +858,7 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
         if (/\bhow many (sets|reps|rounds|times|days|sessions|exercises)\b/i.test(clean(p)) && !/\bsame as\b|\bas (many|much) as\b/i.test(answer) && !/\d+(?!\s*(kg|kgs|kilos?|lbs?|pounds?|%|percent)\b)/i.test(digitize(clean(partText(i))).replace(/\d+\s*(kg|kgs|kilos?|lbs?|pounds?|%|percent)\b/gi, ''))) return false;
         if (HOW_MUCH.test(clean(stripNum(p)))) return amount === true || /\bsame as (last|before|usual|always)\b|\bas (many|much) as\b/i.test(answer);
         // A bare "No" or "lol no" (or a coach's 👍) to a yes-or-no question answers it, thinly: half the part.
-        if (ask.parts.length === 1 && partKind(p) === 'yesno' && CLEAR_YES_NO.test(yn) && words(yn).length < 3 && !(shared(topicsOf(p), aTopics) > 0)) return 0.5;
+        if (ask.parts.length === 1 && partKind(p) === 'yesno' && CLEAR_YES_NO.test(yn) && (words(yn).length < 3 || !hasReason(yn)) && !(shared(topicsOf(p), aTopics) > 0)) return 0.5;
         // "Why is my bench stuck?" answered "Because you skip sessions...": a reason answers a why.
         if (/^(so |but |and )?why\b|\bwhy (is|does|do|am|are|can'?t|won'?t|did|isn'?t|don'?t)\b/i.test(stripNum(p)) && /\b(because|since|cause|cuz|due to|that'?s (why|because)|the reason|it'?s (from|down to))\b/i.test(answer) && n >= 4) return true;
         // "Stick with 4 days for now, recovery is the limit." picks for them: it answers the yes or no.
@@ -858,6 +867,7 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
         if (REQUEST_Q.test(clean(p)) && FULFILLED.test(clean(answer))) return true;
         // A yes or no with a reason ("No, 4 days is plenty.") to the only yes-or-no part of a message.
         if (partKind(p) === 'yesno' && ask.parts.filter((o) => partKind(o) === 'yesno').length === 1 && CLEAR_YES_NO.test(yesNoText(partText(i))) && words(partText(i)).length >= 3) return true;
+        if (FORM_Q.test(clean(p)) && n <= 4 && (clean(answer).match(CUE) || []).length >= 2) return 0.5;
         // "What should Monday look like?": a plan request with no training words of its own is answered by a plan (lifts with sets).
         if (PLAN_Q.test(clean(p)) && topicsOf(p).size === 0 && SPECIFIC.test(answer) && aTopics.size > 0) return true;
         return shared(topicsOf(p), aTopics) > 0 || sharedNear(new Set(stems(p)), aStems) > 0 || amount === true || (CONCERN.test(p) && (REFERRAL.test(answer) || (ask.parts.length === 1 && SAFETY.test(answer))))
@@ -929,7 +939,7 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     // A bare "yes" or "no" stays thin; a yes or no with a reason ("Yes, for top sets.") is complete.
     if (allGiven && !salad && (ask.parts.some((p) => partKind(p) !== 'yesno') || n >= 3)) { substance = Math.max(substance, 14); coverage = Math.max(coverage, P.coverage * 0.9); }
     // An open question ("What should I eat after training?") needs more than a word or two.
-    if (ask.type === 'question' && !allGiven && n < 3 && !LINK.test(answer) && ask.parts.some((p) => partKind(p) === 'open')) coverage = Math.min(coverage, P.coverage * 0.3);
+    if (ask.type === 'question' && !allGiven && n < 3 && !partHit.includes(0.5) && !LINK.test(answer) && ask.parts.some((p) => partKind(p) === 'open')) coverage = Math.min(coverage, P.coverage * 0.3);
     // A bare yes or no ("lol no", 👍) gets a little substance: it is an answer, just a thin one.
     if (ask.type === 'question' && partHit.includes(0.5)) substance = Math.max(substance, 4);
     // "Look after your hands." or "Listen to your body.": a short line that sounds like advice but gives nothing to do.

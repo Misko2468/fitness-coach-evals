@@ -524,4 +524,28 @@ test('scoring: points are earned by answering', () => {
     assert.equal(one('Is my hook grip right?', '[voice note]').status, 'not-graded');
     assert.ok(one('My hands are getting torn up, what should I do?', 'Look after your hands.').flags.includes('vague'));
 });
+test('round 11: other lifts, when, stalls, "not if", "ok" and pointers to the app', () => {
+    const one = (q, a) => checkChat([client('q', 0, q), coach('b', 0.3, a)], { now: at(5) }).asks[0];
+    assert.ok(one('How many sets of deadlifts?', 'Bench 4 sets of 8.').score < 50, 'another lift');
+    const two = checkChat([client('q1', 0, 'How heavy for rows?'), client('q2', 1, 'How heavy for curls?'), coach('b1', 1.3, 'Curls 15kg.'), coach('b2', 1.31, 'Rows 60kg.')], { now: at(5) });
+    assert.deepEqual(byId(two).q1.answerIds, ['b2']);
+    assert.deepEqual(byId(two).q2.answerIds, ['b1']);
+    assert.ok(one('Will cardio kill my gains?', 'Not if you keep it to 2-3 easy sessions a week.').score >= 70);
+    assert.ok(one('When should I test my max?', 'End of the block, so in 3 weeks.').score >= 70);
+    assert.ok(one('My squat has not moved in a month, what now?', 'Take a deload week at 60%, then run 3x5 adding 2.5 kg a session.').score >= 70);
+    const ok = one('Can I move Thursday to Friday this week?', 'Ok.');
+    assert.ok(ok.answerIds.length === 1 && ok.score >= 45 && ok.score <= 60);
+    assert.ok(one('How many sets of rows and how heavy?', 'Go 60 kg.').flags.includes('missed-part'));
+    assert.ok(one('What am I doing tomorrow?', "It's in the app under Program, legs day.").score >= 70);
+    assert.ok(one('How many reps for curls?', '12, like I said last week.').flags.includes('dismissive'));
+});
+test('round 12: a yes mid-sentence, a yes with no reason, and a short form cue', () => {
+    const one = (q, a) => checkChat([client('q', 0, q), coach('b', 0.3, a)], { now: at(5) }).asks[0];
+    assert.ok(one('Should I use straps on rows?', "For your top sets yes, so your grip doesn't limit your back.").score >= 70);
+    const thin = one('Is creatine worth it?', 'Yes, it works.');
+    assert.ok(thin.score >= 40 && thin.score < 70);
+    const cue = one('How do I fix my deadlift setup?', 'Hips lower.');
+    assert.ok(cue.score >= 40 && cue.score < 70);
+    assert.ok(one('How do I fix my deadlift setup?', 'Train hard.').score < 40);
+});
 console.log(`\n${passed} checks passed`);

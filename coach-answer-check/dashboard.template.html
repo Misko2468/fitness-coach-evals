@@ -827,6 +827,60 @@
       ['client', 0, 'No pain no gain right? Should I add a 6th day?'],
       ['coach', 20, 'No, 4 days is plenty, recovery matters.'],
     ],
+    'Round 11: answers a different lift': [
+      ['client', 0, 'How many sets of deadlifts?'],
+      ['coach', 30, 'Bench 4 sets of 8.'],
+    ],
+    'Round 11: two lifts, answers in any order': [
+      ['client', 0, 'How heavy for rows?'],
+      ['client', 60, 'How heavy for curls?'],
+      ['coach', 80, 'Curls 15kg.'],
+      ['coach', 81, 'Rows 60kg.'],
+    ],
+    'Round 11: long answer that repeats the client\'s word': [
+      ['client', 0, 'How do I improve my deadlift lockout?'],
+      ['coach', 40, 'Lockout issues usually come from weak glutes and upper back. Add 3 sets of 5 block pulls from just below the knee twice a week, and finish with hip thrusts 3x10. Squeeze your glutes hard at the top of every rep. Film a top set from the side each week and send it over.'],
+    ],
+    'Round 11: \'Not if\' answers a yes or no': [
+      ['client', 0, 'Will cardio kill my gains?'],
+      ['coach', 30, 'Not if you keep it to 2-3 easy sessions a week and eat enough.'],
+    ],
+    'Round 11: when answered by a time': [
+      ['client', 0, 'When should I test my max?'],
+      ['coach', 30, 'End of the block, so in 3 weeks.'],
+    ],
+    'Round 11: stuck lift answered with a plan': [
+      ['client', 0, 'My squat has not moved in a month, what now?'],
+      ['coach', 30, 'Take a deload week at 60%, then run 3x5 adding 2.5 kg a session.'],
+    ],
+    'Round 11: Ok to a can-I question': [
+      ['client', 0, 'Can I move Thursday to Friday this week?'],
+      ['coach', 30, 'Ok.'],
+    ],
+    'Round 11: weight alone doesn\'t answer how many sets': [
+      ['client', 0, 'How many sets of rows and how heavy?'],
+      ['coach', 30, 'Go 60 kg.'],
+    ],
+    'Round 11: plan question answered by the app': [
+      ['client', 0, 'What am I doing tomorrow?'],
+      ['coach', 30, 'It\'s in the app under Program, legs day.'],
+    ],
+    'Round 11: \'like I said\' is dismissive': [
+      ['client', 0, 'How many reps for curls?'],
+      ['coach', 30, '12, like I said last week.'],
+    ],
+    'Round 12: yes in the middle of a sentence': [
+      ['client', 0, 'Should I use straps on rows?'],
+      ['coach', 30, 'For your top sets yes, so your grip doesn\'t limit your back. Do warm ups without.'],
+    ],
+    'Round 12: yes with no real reason': [
+      ['client', 0, 'Is creatine worth it?'],
+      ['coach', 30, 'Yes, it works.'],
+    ],
+    'Round 12: two-word form cue': [
+      ['client', 0, 'How do I fix my deadlift setup?'],
+      ['coach', 30, 'Hips lower.'],
+    ],
     'Empty chat': [],
   };
 
@@ -1175,6 +1229,32 @@
       expect: (q) => [['Not graded', q(0).status === 'not-graded'], ['Tagged Voice note or photo', q(0).flags.includes('media-answer')]] },
     'Scoring: lead-in tag question': { about: '"No pain no gain right?" leads in to the real question, so answering the real one is enough.',
       expect: (q) => [['No missed part', !q(0).flags.includes('missed-part')], ['Scores good or better', q(0).score >= 70]] },
+    'Round 11: answers a different lift': { about: 'An answer about another lift doesn\'t answer the question, even with the right kind of number.',
+      expect: (q) => [['Scores under 50', q(0).score < 50]] },
+    'Round 11: two lifts, answers in any order': { about: 'Naming the lift pairs each answer with its own question.',
+      expect: (q) => [['Rows gets the rows answer', q(0).answerIds.join() === 'm4'], ['Curls gets the curls answer', q(1).answerIds.join() === 'm3']] },
+    'Round 11: long answer that repeats the client\'s word': { about: 'A long, many-topic answer is not a template when it repeats an unusual word from the question ("lockout").',
+      expect: (q) => [['Not tagged Generic', !q(0).flags.includes('generic')], ['Scores good or better', q(0).score >= 70]] },
+    'Round 11: \'Not if\' answers a yes or no': { about: '"Not if...", "Only if..." and "As long as..." answer a yes-or-no question.',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Round 11: when answered by a time': { about: '"End of the block, in 3 weeks" answers a when question.',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Round 11: stuck lift answered with a plan': { about: 'A stall is answered by a change of plan with numbers, even without naming the lift.',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Round 11: Ok to a can-I question': { about: '"Ok." to the only open "Can I...?" question is a thin yes.',
+      expect: (q) => [['Answered', q(0).answerIds.length === 1], ['Scores 45 to 60', q(0).score >= 45 && q(0).score <= 60]] },
+    'Round 11: weight alone doesn\'t answer how many sets': { about: '"Go 60 kg." answers how heavy, not how many sets.',
+      expect: (q) => [['Tagged Missed part', q(0).flags.includes('missed-part')], ['Scores under 70', q(0).score < 70]] },
+    'Round 11: plan question answered by the app': { about: '"It\'s in the app" answers "What am I doing tomorrow?"',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Round 11: \'like I said\' is dismissive': { about: '"Like I said" counts as dismissive, so Care drops.',
+      expect: (q) => [['Tagged Dismissive', q(0).flags.includes('dismissive')]] },
+    'Round 12: yes in the middle of a sentence': { about: 'A short lead-in before the yes ("For your top sets yes, ...") still counts as a yes.',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Round 12: yes with no real reason': { about: '"Yes, it works." gives no reason, so it is a thin yes, not a full answer.',
+      expect: (q) => [['Scores 40 to 69', q(0).score >= 40 && q(0).score < 70]] },
+    'Round 12: two-word form cue': { about: 'A short form cue ("Hips lower.") is a thin answer, not nothing.',
+      expect: (q) => [['Scores 40 to 69', q(0).score >= 40 && q(0).score < 70]] },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
