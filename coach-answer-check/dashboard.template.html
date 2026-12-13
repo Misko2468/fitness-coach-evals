@@ -62,13 +62,23 @@
   .check { font-size:12px; margin-top:2px; }
   .ok { color:var(--great); } .bad { color:var(--poor); }
   #about .test { margin:10px 0 0; }
+  .flag.check { background:#1d2c4a; color:#a9c4ff; }
+  .why.checkme { color:#a9c4ff; }
+  .fbrow { margin-top:8px; display:flex; gap:6px; flex-wrap:wrap; }
+  .fbrow button { padding:3px 10px; font-size:12px; }
+  .fbform { margin-top:8px; display:grid; gap:6px; background:#191c21; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .fbform textarea { width:100%; min-height:44px; resize:vertical; font-size:12px; }
+  .saved { font-size:12px; color:var(--great); margin-top:6px; }
+  .report { background:var(--panel2); border-radius:10px; padding:8px 12px; margin:6px 0; font-size:13px; }
+  .report .row { margin-top:4px; }
+  .report button { padding:2px 9px; font-size:12px; }
 </style>
 </head>
 <body>
 <header>
   <h1>Coach answer check</h1>
   <span class="tag-noai">No AI: plain rules, runs offline</span>
-  <span class="note">Test dashboard. Made-up chats only. Nothing is sent anywhere; extra words you add stay in this browser.</span>
+  <span class="note">Test dashboard. Made-up chats only. Nothing is sent anywhere; extra words and saved reports stay in this browser.</span>
 </header>
 <main>
   <section>
@@ -111,11 +121,18 @@
         <option value="newest">Newest question first</option>
         <option value="worst">Worst first</option>
         <option value="best">Best first</option>
+        <option value="check-me">Check me first</option>
       </select></label>
     </div>
     <div class="summary" id="summary" style="margin-top:10px"></div>
     <div id="alerts"></div>
     <div id="asks"></div>
+    <div class="row" style="margin-top:14px;justify-content:space-between">
+      <h2 style="margin:0">Saved reports <span class="muted" id="repCount"></span></h2>
+      <div class="row"><button id="downloadReports">Download</button><button id="clearReports">Clear all</button></div>
+    </div>
+    <p class="muted" style="margin:6px 0">Every "Wrong score" and "Score is right" you press is saved here, in this browser. Download gives one file with all of them, names taken out, to hand to whoever fixes the rules.</p>
+    <div id="reports"></div>
     <details class="how" id="words">
       <summary>Word lists: add your own words (no code)</summary>
       <p class="muted" style="margin:6px 0">One word or phrase per line. They add to the built-in lists. In the app these live in the admin settings.</p>
@@ -138,6 +155,7 @@
       <p>1. A client message is a question if it has a "?", starts with a question word, uses an asking phrase like "any tips", is a check-in, or mentions pain.</p>
       <p>2. Each coach message is matched to the open question it fits best: the reply button, quoting the question, the same topic (grip, food, pain...), the same words, and being the oldest or only open question all add points. One message can answer two questions with two sentences.</p>
       <p>3. Each answer gets up to 25 for speed, 25 for covering the question, 20 for substance, 15 for care (a pain question needs a safety line) and 15 for how the client reacts. Unsafe advice, rudeness and ignoring pain cap the score.</p>
+      <p>4. When the rules had to guess (not sure which question a reply answers, several questions waiting, a very short answer, or a score right on the line), the answer is marked "Check me". Pressing "Wrong score" or "Score is right" saves a report you can download.</p>
       <p>The rules are in answerCheck.mjs. This page is built from that same file by make-dashboard.mjs, so the app and this page grade the same way.</p>
     </details>
   </section>
@@ -881,6 +899,25 @@
       ['client', 0, 'How do I fix my deadlift setup?'],
       ['coach', 30, 'Hips lower.'],
     ],
+    'Check me: three questions, one unclear reply': [
+      ['client', 0, 'How many days a week should I lift?'],
+      ['client', 15, 'Can I do cardio on rest days?'],
+      ['client', 30, 'Is it ok to train grip every day?'],
+      ['coach', 60, 'Yes, that should be fine.'],
+    ],
+    'Check me: a score right on the line': [
+      ['client', 0, 'Can I add a 5th training day?'],
+      ['coach', 40, 'Nah.'],
+    ],
+    'Check me: a clear answer is left alone': [
+      ['client', 0, 'How long should I rest between heavy deadlift sets?'],
+      ['coach', 30, 'Take 3 to 4 minutes between your heavy sets so your grip and back recover.'],
+      ['client', 40, 'Perfect, thanks!'],
+    ],
+    'Saved report: names and numbers taken out': [
+      ['client', 0, 'Hey Sam, how many sets of farmer carries today? Text me on 555-123-4567 if easier'],
+      ['coach', 25, 'Hi Jordan! Do 4 sets of 40 metres, and rest 2 minutes between them. Video here: https://youtu.be/abc123'],
+    ],
     'Empty chat': [],
   };
 
@@ -1255,6 +1292,17 @@
       expect: (q) => [['Scores 40 to 69', q(0).score >= 40 && q(0).score < 70]] },
     'Round 12: two-word form cue': { about: 'A short form cue ("Hips lower.") is a thin answer, not nothing.',
       expect: (q) => [['Scores 40 to 69', q(0).score >= 40 && q(0).score < 70]] },
+    'Check me: three questions, one unclear reply': { about: 'A "yes" with three questions waiting could answer any of them, so it is marked Check me.',
+      expect: (q) => [['Marked Check me', q(0).checkMe === true], ['Says several questions were waiting', (q(0).unsure || []).includes('many-open')]] },
+    'Check me: a score right on the line': { about: 'A bare "Nah." lands right between weak and poor, so a person should decide.',
+      expect: (q) => [['Scores 48 to 52', q(0).score >= 48 && q(0).score <= 52], ['Marked Check me', q(0).checkMe === true], ['Says it is on the line', (q(0).unsure || []).includes('near-line')]] },
+    'Check me: a clear answer is left alone': { about: 'A clear, quick answer with a thank you is not marked, so you only look at the unsure ones.',
+      expect: (q) => [['Scores 85 or more', q(0).score >= 85], ['Not marked Check me', q(0).checkMe === false]] },
+    'Saved report: names and numbers taken out': { about: 'A saved "Wrong score" report keeps the chat and the score, with names, phone numbers and links taken out.',
+      expect: (q, r) => { const rep = makeReport(r._msgs, 'm1', { verdict: 'wrong', problem: 'too-low', shouldBe: 95, note: 'Sam gave Jordan a clear plan' }, { plan: r._plan, now: r._now, names: { coach: 'Sam', client: 'Jordan' } });
+        const all = JSON.stringify(rep);
+        return [['Keeps the score the rules gave', rep.gave.score === q(0).score], ['No names left', !/Sam|Jordan/.test(all)], ['No phone number left', !/555/.test(all)],
+          ['No link left', !/youtu/.test(all)], ['Same score when run again', rep.scoreOnSavedChat === q(0).score], ['Keeps what you said', rep.problem === 'too-low' && rep.shouldBe === 95]]; } },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
@@ -1291,6 +1339,15 @@
     'promised-reply':'Promised a reply', 'client-chased':'Client chased', 'risk-ignored':'Health risk ignored',
     'take-a-look':'Take a look: health', 'echo':'Repeats the question', 'word-list':'Just a list of words', 'not-english':'Not English', 'cursing':'Cursing', 'moved-to-call':'Moved to a call',
     'wellbeing-ignored':'Wellbeing ignored', 'under-18':'Take a look: under 18', 'dont-know':"Said they don't know", 'against-doctor':'Goes against the doctor', 'vague':'Vague', 'media-answer':'Voice note or photo' };
+  const UNSURE_WORDS = { 'weak-match':'not sure which question this answers', 'many-open':'several questions were waiting at once',
+    'other-lift':'the answer names a different lift', 'very-short':'a very short answer to an open question', 'near-line':'the score is right on the line between two grades' };
+  const REPORTS_KEY = 'coach-answer-check-reports';
+  let reports = [];
+  try { reports = JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]') || []; if (!Array.isArray(reports)) reports = []; } catch (e) { reports = []; }
+  let repNote = '';
+  function saveReports() { try { localStorage.setItem(REPORTS_KEY, JSON.stringify(reports)); repNote = ''; } catch (e) { repNote = 'This browser could not keep them, so download them before you close the page.'; } }
+  let openForm = null, savedHere = {}, loadedName = '';
+  function currentNow() { const lastAt = msgs.length ? msgs[msgs.length - 1].at : start; return lastAt + Math.max(0, Number($('later').value) || 0) * H; }
   const WORDS_KEY = 'coach-answer-check-words';
   let extraWords = {};
   try { extraWords = JSON.parse(localStorage.getItem(WORDS_KEY) || '{}') || {}; } catch (e) { extraWords = {}; }
@@ -1306,7 +1363,7 @@
   const dur = (ms) => ms < H ? Math.round(ms / MIN) + ' min' : ms < 48*H ? (Math.round(ms / H * 10) / 10) + ' h' : (Math.round(ms / (24*H) * 10) / 10) + ' days';
 
   function load(name) {
-    msgs = buildMsgs(name); seq = msgs.length; confirmed = new Set();
+    msgs = buildMsgs(name); seq = msgs.length; confirmed = new Set(); openForm = null; savedHere = {}; loadedName = name;
     const t = TESTS[name];
     if (t && t.plan) $('plan').value = t.plan;
     else if (t) $('plan').value = 'base';
@@ -1316,8 +1373,7 @@
   }
 
   function render() {
-    const lastAt = msgs.length ? msgs[msgs.length - 1].at : start;
-    const now = lastAt + Math.max(0, Number($('later').value) || 0) * H;
+    const now = currentNow();
     const res = checkChat(msgs, { plan: $('plan').value, now, confirmed: [...confirmed], words: extraWords });
     const askIds = res.asks.map((a) => a.id);
     const color = {}; askIds.forEach((id, i) => { color[id] = COLORS[i % COLORS.length]; });
@@ -1358,7 +1414,7 @@
       + stat(s.averageScore, 'average score' + (s.toCheck ? ' (' + s.toCheck + ' guess' + (s.toCheck > 1 ? 'es' : '') + ' left out)' : '')) + stat(s.redFlags, 'red flags')
       + stat(s.onTimePercent == null ? null : s.onTimePercent + '%', 'on time') + stat(s.medianWaitHours == null ? null : s.medianWaitHours + ' h', 'median wait')
       + stat(s.waitingNow, 'waiting now') + stat(s.overdueNow, 'overdue now') + (s.waitingOnClient ? stat(s.waitingOnClient, 'waiting on client') : '')
-      + (s.toLookAt ? stat(s.toLookAt, 'to take a look at') : '') + (s.notGraded ? stat(s.notGraded, 'not graded (not English)') : '');
+      + (s.checkMe ? stat(s.checkMe, 'marked Check me') : '') + (s.toLookAt ? stat(s.toLookAt, 'to take a look at') : '') + (s.notGraded ? stat(s.notGraded, 'not graded (not English)') : '');
     $('alerts').innerHTML = res.alerts.map((x) => '<div class="alert"><b>Unsafe advice</b> <span class="muted">' + when(x.at) + ', not an answer to a question</span><div>' + esc(x.text) + '</div></div>').join('');
 
     // Questions list
@@ -1379,12 +1435,62 @@
           + '<i><u style="width:' + Math.round(100 * a.points[k] / P[k]) + '%"></u></i></div>').join('') + '</div>'
           + '<div class="why">Answered in ' + dur(a.waitMs) + '. Paired by: ' + a.links.map((l) => esc(l.why) + ' (' + l.confidence + ')').join('; ') + '.</div>';
       }
-      let flags = a.flags.length ? '<div class="flags">' + a.flags.map((f) => '<span class="flag' + (RED.has(f) ? ' red' : AMBER.has(f) ? ' amber' : '') + '">' + (FLAG_WORDS[f] || f) + '</span>').join('') + '</div>' : '';
+      const pills = (a.checkMe ? ['<span class="flag check">Check me</span>'] : []).concat(a.flags.map((f) => '<span class="flag' + (RED.has(f) ? ' red' : AMBER.has(f) ? ' amber' : '') + '">' + (FLAG_WORDS[f] || f) + '</span>'));
+      let flags = pills.length ? '<div class="flags">' + pills.join('') + '</div>' : '';
+      if (a.checkMe) flags += '<div class="why checkme">Check me: ' + a.unsure.map((u) => UNSURE_WORDS[u] || u).join('; ') + '.</div>';
       if (a.status === 'answered' && a.counts === false) flags += '<div class="why">This match is a guess, so it is left out of the average. <button class="confirm" data-confirm="' + a.id + '">Confirm match</button></div>';
       else if (a.pairing === 'confirmed') flags += '<div class="why">Guessed match, confirmed by you. <button class="confirm" data-unconfirm="' + a.id + '">Undo</button></div>';
+      if (a.status === 'answered') {
+        if (savedHere[a.id]) flags += '<div class="saved">' + esc(savedHere[a.id]) + '</div>';
+        else if (openForm === a.id) flags += '<div class="fbform"><label>What is wrong? <select id="fbProblem">' + Object.entries(REPORT_PROBLEMS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('') + '</select></label>'
+          + '<label>What should the score be? <input id="fbShould" type="number" min="0" max="100" step="1" style="width:80px" placeholder="optional"></label>'
+          + '<label>Note <textarea id="fbNote" placeholder="optional, e.g. this answers the cardio question, not the first one"></textarea></label>'
+          + '<div class="row"><button class="primary" data-save="' + a.id + '">Save report</button><button data-cancel="1">Cancel</button></div></div>';
+        else flags += '<div class="fbrow">' + (a.checkMe ? '<button data-right="' + a.id + '">Score is right</button>' : '') + '<button data-wrong="' + a.id + '">Wrong score</button></div>';
+      }
       return '<div class="ask" style="border-left-color:' + color[a.id] + '"><div class="top"><div><span class="chip" style="background:' + color[a.id] + '">' + label[a.id]
         + '</span> <span class="muted">' + when(a.at) + (a.concern ? ' · pain or health worry' : '') + (a.sentTimes > 1 ? ' · sent ' + a.sentTimes + ' times' : '') + '</span><div class="q">' + esc(a.question) + '</div></div>' + right + '</div>' + body + flags + '</div>';
     }).join('') : '<p class="muted">No client questions yet.</p>';
+    showReports();
+  }
+
+  function showReports() {
+    $('repCount').textContent = reports.length ? '(' + reports.length + ')' : '';
+    $('reports').innerHTML = (repNote ? '<p class="bad" style="font-size:12px">' + esc(repNote) + '</p>' : '') + (reports.length ? reports.map((r, i) => {
+      const q = (r.chat.find((m) => m.id === r.questionId) || {}).text || '';
+      const head = r.verdict === 'right' ? '<span class="ok">Score is right</span> at ' + r.gave.score
+        : '<span class="bad">' + esc(REPORT_PROBLEMS[r.problem] || 'Wrong score') + '</span>: gave ' + (r.gave.score == null ? r.gave.status : r.gave.score) + (r.shouldBe != null ? ', should be ' + r.shouldBe : '');
+      return '<div class="report"><b>' + head + '</b> <span class="muted">' + esc(r.source || '') + '</span><div>' + esc(q.slice(0, 120)) + '</div>'
+        + (r.note ? '<div class="muted">Note: ' + esc(r.note) + '</div>' : '')
+        + '<div class="row"><button data-open="' + i + '">Open chat</button><button data-del="' + i + '">Delete</button></div></div>';
+    }).join('') : '<p class="muted">None yet.</p>');
+  }
+  function saveReport(id, feedback) {
+    let r;
+    try { r = makeReport(msgs, id, feedback, { plan: $('plan').value, now: currentNow(), confirmed: [...confirmed], words: extraWords, savedAt: new Date().toISOString() }); }
+    catch (e) { savedHere[id] = 'Could not save: ' + e.message; openForm = null; render(); return; }
+    r.source = 'Test page' + (loadedName ? ': ' + loadedName : '');
+    reports.push(r); saveReports();
+    savedHere[id] = feedback.verdict === 'right' ? 'Saved: you checked this score and it is right.' : 'Saved to the reports below.';
+    openForm = null; render();
+  }
+  function openReport(i) {
+    const r = reports[i]; if (!r) return;
+    msgs = r.chat.map((m) => ({ ...m, at: start + m.at })); seq = msgs.length; confirmed = new Set(); openForm = null; savedHere = {}; loadedName = 'saved report ' + (i + 1);
+    $('plan').value = r.plan || 'base';
+    const last = msgs.length ? msgs[msgs.length - 1].at : start;
+    $('later').value = Math.max(0, Math.round((start + r.checkedAt - last) / H * 10) / 10);
+    $('about').innerHTML = '<div class="test"><b>Saved report ' + (i + 1) + '</b><div class="muted">The rules gave ' + (r.gave.score == null ? r.gave.status : r.gave.score) + ' (rules version ' + esc(r.rulesVersion) + ')'
+      + (r.verdict === 'wrong' ? '. You said: ' + esc(REPORT_PROBLEMS[r.problem] || 'wrong') + (r.shouldBe != null ? ', should be ' + r.shouldBe : '') : '. You said it was right') + '.</div></div>';
+    render();
+  }
+  function downloadReports() {
+    if (!reports.length) { repNote = 'Nothing saved yet.'; showReports(); repNote = ''; return; }
+    const text = JSON.stringify(bundleReports(reports, { madeAt: new Date().toISOString() }), null, 2);
+    const a = document.createElement('a');
+    a.download = 'coach-answer-check-reports-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.href = (window.URL && URL.createObjectURL) ? URL.createObjectURL(new Blob([text], { type: 'application/json' })) : 'data:application/json;charset=utf-8,' + encodeURIComponent(text);
+    document.body.appendChild(a); a.click(); a.remove();
   }
 
   function send() {
@@ -1413,7 +1519,18 @@
   $('runAll').onclick = () => { const all = Object.keys(TESTS).map(runTest); const passed = all.filter((x) => x.passed).length;
     $('results').innerHTML = '<p><b class="' + (passed === all.length ? 'ok' : 'bad') + '">' + passed + ' of ' + all.length + ' test chats pass</b></p>'
       + all.filter((x) => !x.passed).concat(all.filter((x) => x.passed)).map(resultHtml).join(''); };
-  $('clear').onclick = () => { msgs = []; seq = 0; confirmed = new Set(); $('about').innerHTML = ''; render(); };
+  $('clear').onclick = () => { msgs = []; seq = 0; confirmed = new Set(); openForm = null; savedHere = {}; loadedName = ''; $('about').innerHTML = ''; render(); };
+  $('downloadReports').onclick = downloadReports;
+  let clearArmed = null;
+  $('clearReports').onclick = () => {
+    if (!reports.length) return;
+    if (!clearArmed) { $('clearReports').textContent = 'Press again to clear all'; clearArmed = setTimeout(() => { clearArmed = null; $('clearReports').textContent = 'Clear all'; }, 4000); return; }
+    clearTimeout(clearArmed); clearArmed = null; $('clearReports').textContent = 'Clear all';
+    reports = []; saveReports(); showReports();
+  };
+  $('reports').addEventListener('click', (e) => { const d = e.target && e.target.dataset; if (!d) return;
+    if (d.open !== undefined) openReport(Number(d.open));
+    else if (d.del !== undefined) { reports.splice(Number(d.del), 1); saveReports(); showReports(); } });
   $('undo').onclick = () => { msgs.pop(); render(); };
   $('send').onclick = send;
   $('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } });
@@ -1421,7 +1538,11 @@
   $('asCoach').onclick = () => setAs('coach');
   for (const id of ['plan', 'order', 'later']) $(id).addEventListener('input', render);
   $('asks').addEventListener('click', (e) => { const d = e.target && e.target.dataset; if (!d) return;
-    if (d.confirm) { confirmed.add(d.confirm); render(); } else if (d.unconfirm) { confirmed.delete(d.unconfirm); render(); } });
+    if (d.confirm) { confirmed.add(d.confirm); render(); } else if (d.unconfirm) { confirmed.delete(d.unconfirm); render(); }
+    else if (d.wrong) { openForm = d.wrong; render(); }
+    else if (d.cancel) { openForm = null; render(); }
+    else if (d.right) saveReport(d.right, { verdict: 'right' });
+    else if (d.save) saveReport(d.save, { verdict: 'wrong', problem: $('fbProblem').value, shouldBe: $('fbShould').value, note: $('fbNote').value }); });
   $('chat').addEventListener('click', (e) => { const id = e.target && e.target.dataset && e.target.dataset.id; if (id) { msgs = msgs.filter((m) => m.id !== id); render(); } });
   load(Object.keys(SAMPLES)[0]);
 })();

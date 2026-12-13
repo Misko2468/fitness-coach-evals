@@ -26,7 +26,13 @@ export const SETTINGS = Object.freeze({
     points: { speed: 25, coverage: 25, substance: 20, care: 15, reaction: 15 },
     caps: { unsafe: 30, rude: 40, painIgnored: 45, medical: 45, generic: 45, late: 60, confused: 65 },
     bands: [[85, 'great'], [70, 'good'], [50, 'weak'], [0, 'poor']],
+    nearLine: 2,                       // a score this close to the good or weak line (70, 50) is marked "Check me"
+    checkLines: [70, 50],              // 85 isn't one: most good answers land near it, and a thanks from the client is what tips it
+    manyOpen: 3,                       // this many questions waiting at once makes the match a guess worth checking
 });
+
+/** Bump when the rules change, so saved reports say which rules gave the score. */
+export const RULES_VERSION = '13';
 
 const DAY = 24 * 60 * 60 * 1000;
 // Extra words an admin adds on the page (no code change): { health, safety, unsafe, dismissive, rude, cursing }, each a list of words or phrases.
@@ -994,6 +1000,7 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     const earned = Math.min(1, 0.25 + fit);
     speed *= earned; care = Math.round(care * earned); reaction *= earned;
     let score = speed + coverage + substance + care + reaction;
+    const raw = Math.round(score); // before any cap
     if (ask.askedBack) out.flags.push('asked-back');
     // "Yes." to "My shoulder hurts, should I train through it?" tells them to carry on.
     const yesToPush = ask.concern && !safe && KEEP_GOING_Q.test(clean(ask.text)) && /^\s*(yes|yeah|yep|yup|sure|of course|definitely|absolutely|go for it)\b/i.test(yn);
@@ -1011,6 +1018,18 @@ export function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     if (r === 'confused') score = Math.min(score, SETTINGS.caps.confused);
     out.score = Math.round(score);
     out.band = SETTINGS.bands.find(([min]) => out.score >= min)[1];
+    // "Check me": the places where the rules had to guess. A person looks at these first, and only these need a look.
+    const unsure = [];
+    if (out.guess || out.pairing === 'low') unsure.push('weak-match');
+    const firstAt = ask.links[0].at;
+    const openThen = asks.filter((b) => b.at < firstAt && b.type === 'question' && (!b.links.length || b.links[0].at >= firstAt)).length;
+    if (openThen >= SETTINGS.manyOpen && out.pairing !== 'high' && out.pairing !== 'confirmed') unsure.push('many-open');
+    if (wrongLift.some(Boolean)) unsure.push('other-lift');
+    if (ask.type === 'question' && n <= 3 && ask.parts.some((p) => partKind(p) === 'open') && !LINK.test(answer)) unsure.push('very-short');
+    // On the line between two bands, unless a cap set the score (then the cap decides it, not the points).
+    if (out.score === raw && SETTINGS.checkLines.some((line) => Math.abs(out.score - line) <= SETTINGS.nearLine)) unsure.push('near-line');
+    out.unsure = unsure;
+    out.checkMe = unsure.length > 0;
     out.points = { speed: Math.round(speed), coverage: Math.round(coverage), substance, care, reaction: Math.round(reaction) };
     out.reaction = r;
     return out;
@@ -1046,12 +1065,13 @@ export function checkChat(messages, { plan = 'base', now, confirmed = [], words:
     return { asks: graded, coachMessages, alerts };
 }
 
-/** The dashboard's three orders. */
+/** The dashboard's orders: newest, worst, best, and check-me (the answers the rules had to guess on, first). */
 export function sortAsks(list, order = 'newest') {
     const xs = [...list];
     const rank = (a) => (a.status === 'overdue' ? 0 : a.status === 'waiting' ? 1 : a.status === 'closed' || a.status === 'not-graded' ? 4 : a.status === 'asked-back' ? 3 : 2);
     if (order === 'worst') return xs.sort((a, b) => rank(a) - rank(b) || (a.score ?? 0) - (b.score ?? 0) || b.waitMs - a.waitMs || b.at - a.at);
     if (order === 'best') return xs.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.at - a.at);
+    if (order === 'check-me') return xs.sort((a, b) => (b.checkMe ? 1 : 0) - (a.checkMe ? 1 : 0) || b.at - a.at);
     return xs.sort((a, b) => b.at - a.at);
 }
 
@@ -1073,10 +1093,102 @@ export function summarize(list, alerts = []) {
         waitingNow: list.filter((a) => a.status === 'waiting').length,
         overdueNow: list.filter((a) => a.status === 'overdue').length,
         toCheck: answered.length - sure.length,
+        checkMe: answered.filter((a) => a.checkMe).length,
         onTimePercent: sure.length ? Math.round(100 * sure.filter((a) => a.onTime).length / sure.length) : null,
         medianWaitHours: mid == null ? null : Math.round(mid / HOUR * 10) / 10,
         averageScore: sure.length ? Math.round(sure.reduce((s, a) => s + a.score, 0) / sure.length) : null,
         bands,
         redFlags: list.filter((a) => a.flags.some((f) => ['unsafe-advice', 'rude', 'pain-ignored', 'medical-advice', 'risk-ignored', 'wellbeing-ignored', 'against-doctor'].includes(f))).length + alerts.length,
+    };
+}
+
+/* ---------------------------------------------------------------- saved reports: "Wrong score" and "Score is right" */
+
+/** What a person can say is wrong with a score. */
+export const REPORT_PROBLEMS = Object.freeze({
+    'too-high': 'Score too high',
+    'too-low': 'Score too low',
+    'wrong-question': 'Matched to the wrong question',
+    'wrong-tag': 'A tag is wrong',
+    'missing-tag': 'A tag is missing',
+    'other': 'Something else',
+});
+const REPORT_WINDOW = 3 * DAY;   // the chat saved with a report: 3 days before the question to 3 days after its last answer
+const REPORT_MAX = 80;           // and never more than this many messages, the closest ones kept
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Take names, emails, phone numbers, handles and links out of a message, so a saved report holds no one's details.
+ *  names: { coach: ['Sam', 'Sam Lee'], client: ['Jordan'] }. Links become a placeholder link, so the rules still see a link. */
+export function scrubText(text, names = {}) {
+    let t = String(text || '');
+    t = t.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]');
+    t = t.replace(/https?:\/\/\S+|\bwww\.\S+/gi, 'https://link.removed');
+    t = t.replace(/(^|[^\w])@[\w.]{2,}/g, '$1@someone');
+    // Phone numbers like 555-123-4567, (555) 123 4567 or +44 7700 900123; a list of weights ("100 110 120 130") is left alone.
+    t = t.replace(/(?<![\w.])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]?\d{4}(?![\w.])|(?<![\w.])\+\d{1,3}[\s.-]?\d{3,5}[\s.-]?\d{5,7}(?![\w.])/g, '[phone]');
+    const list = [['Coach', names.coach || []], ['Client', names.client || []]]
+        .flatMap(([as, xs]) => (Array.isArray(xs) ? xs : [xs]).filter((x) => x && String(x).trim().length >= 2).map((x) => [String(x).trim(), as]))
+        .sort((a, b) => b[0].length - a[0].length); // "Sam Lee" before "Sam"
+    for (const [name, as] of list) t = t.replace(new RegExp('(^|[^\\p{L}\\p{N}])' + escRe(name) + '(?=$|[^\\p{L}\\p{N}])', 'giu'), '$1' + as);
+    return t;
+}
+
+/** One saved report: the chat around one question (names taken out), what the rules gave, and what the person said.
+ *  feedback: { verdict: 'wrong' | 'right', problem (a REPORT_PROBLEMS key), shouldBe (a score 0-100, optional), note }.
+ *  Times are kept as minutes from the first saved message, so the report can be run again: checkChat(report.chat, { plan: report.plan, now: report.checkedAt }). */
+export function makeReport(messages, askId, feedback = {}, { plan = 'base', now, names = {}, confirmed = [], words = {}, savedAt = null } = {}) {
+    if (!Number.isFinite(now)) throw new Error('makeReport: pass now (ms)');
+    const r = checkChat(messages, { plan, now, confirmed, words });
+    const a = r.asks.find((x) => x.id === askId);
+    if (!a) throw new Error('makeReport: no question with id ' + askId);
+    const verdict = feedback.verdict === 'right' ? 'right' : 'wrong';
+    const problem = verdict === 'right' ? null : (REPORT_PROBLEMS[feedback.problem] ? feedback.problem : 'other');
+    const sorted = (Array.isArray(messages) ? messages : []).filter((m) => m && Number.isFinite(m.at)).sort((x, y) => x.at - y.at);
+    const lastAnswer = Math.max(a.at, ...sorted.filter((m) => a.answerIds.includes(m.id)).map((m) => m.at));
+    let kept = sorted.filter((m) => m.at >= a.at - REPORT_WINDOW && m.at <= lastAnswer + REPORT_WINDOW && m.at <= now);
+    while (kept.length > REPORT_MAX) { // drop whichever end is further from the question
+        if (a.at - kept[0].at > kept[kept.length - 1].at - lastAnswer) kept.shift(); else kept.pop();
+    }
+    const t0 = kept.length ? kept[0].at : a.at;
+    const ids = new Map(kept.map((m, i) => [m.id, 'm' + (i + 1)])); // fresh ids, so no database ids leave the app
+    const chat = kept.map((m) => {
+        const x = { id: ids.get(m.id), at: m.at - t0, from: m.from === 'coach' || m.from === 'client' ? m.from : 'system', kind: m.kind || 'text', text: scrubText(m.text, names) };
+        if (m.replyTo && ids.has(m.replyTo)) x.replyTo = ids.get(m.replyTo);
+        return x;
+    });
+    const checkedAt = now - t0;
+    const again = checkChat(chat, { plan, now: checkedAt, words }).asks.find((x) => x.id === ids.get(askId));
+    let shouldBe = Number(feedback.shouldBe);
+    shouldBe = feedback.shouldBe === '' || feedback.shouldBe == null || !Number.isFinite(shouldBe) ? null : Math.max(0, Math.min(100, Math.round(shouldBe)));
+    return {
+        rulesVersion: RULES_VERSION,
+        savedAt,
+        plan,
+        questionId: ids.get(askId),
+        verdict,
+        problem,
+        shouldBe: verdict === 'right' ? a.score : shouldBe,
+        note: scrubText(String(feedback.note || '').slice(0, 1000), names),
+        gave: { status: a.status, score: a.score, band: a.band, flags: [...a.flags], checkMe: !!a.checkMe, unsure: [...(a.unsure || [])], points: a.points,
+            answerIds: a.answerIds.map((id) => ids.get(id)).filter(Boolean), pairedBy: (a.links || []).map((l) => l.why) },
+        // Taking names out can change a word or two the rules read; this is the score on the saved chat, to compare.
+        scoreOnSavedChat: again ? again.score : null,
+        checkedAt,
+        chat,
+    };
+}
+
+/** The file a person downloads: every saved report, ready to hand to whoever fixes the rules. */
+export function bundleReports(reports, { madeAt = null } = {}) {
+    const xs = (Array.isArray(reports) ? reports : []).filter(Boolean);
+    return {
+        tool: 'coach-answer-check',
+        about: 'Saved reports of scores a person checked. Each has the chat (names taken out), the score the rules gave, and what the person said. Re-run one with checkChat(report.chat, { plan: report.plan, now: report.checkedAt }).',
+        rulesVersion: RULES_VERSION,
+        madeAt,
+        count: xs.length,
+        wrong: xs.filter((x) => x.verdict === 'wrong').length,
+        right: xs.filter((x) => x.verdict === 'right').length,
+        reports: xs,
     };
 }

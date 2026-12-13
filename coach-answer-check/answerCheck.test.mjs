@@ -1,6 +1,6 @@
 // Plain-Node checks for the reference coach answer check: node answerCheck.test.mjs
 import assert from 'node:assert/strict';
-import { checkChat, sortAsks, summarize, foreignText } from './answerCheck.mjs';
+import { checkChat, sortAsks, summarize, foreignText, scrubText, makeReport, bundleReports, REPORT_PROBLEMS, RULES_VERSION } from './answerCheck.mjs';
 
 const H = 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 11, 1, 14, 0); // 1 Dec 2026
@@ -547,5 +547,58 @@ test('round 12: a yes mid-sentence, a yes with no reason, and a short form cue',
     const cue = one('How do I fix my deadlift setup?', 'Hips lower.');
     assert.ok(cue.score >= 40 && cue.score < 70);
     assert.ok(one('How do I fix my deadlift setup?', 'Train hard.').score < 40);
+});
+test('Check me: marks the answers the rules had to guess on, and leaves clear ones alone', () => {
+    const one = (q, a) => checkChat([client('q', 0, q), coach('b', 0.3, a)], { now: at(5) }).asks[0];
+    const clear = checkChat([client('q', 0, 'How long should I rest between heavy deadlift sets?'), coach('b', 0.5, 'Take 3 to 4 minutes between your heavy sets so your grip and back recover.'), client('t', 0.7, 'Perfect, thanks!')], { now: at(5) }).asks[0];
+    assert.equal(clear.checkMe, false);
+    assert.deepEqual(clear.unsure, []);
+    const line = one('Can I add a 5th training day?', 'Nah.');
+    assert.ok(line.checkMe && line.unsure.includes('near-line'), 'a bare no sits on the weak / poor line');
+    const r = checkChat([client('a', 0, 'How many days a week should I lift?'), client('b', 0.25, 'Can I do cardio on rest days?'), client('c', 0.5, 'Is it ok to train grip every day?'), coach('x', 1, 'Yes, that should be fine.')], { now: at(5) });
+    const answered = r.asks.find((a) => a.status === 'answered');
+    assert.ok(answered.checkMe && answered.unsure.includes('many-open'), 'three questions waiting, one unclear yes');
+    assert.ok(one('How many sets of deadlifts?', 'Bench 4 sets of 8.').unsure.includes('other-lift'));
+    // A capped score is decided by the cap, so it isn't "on the line".
+    const late = checkChat([client('q', 0, 'How many sets of curls?'), coach('b', 100, 'Do 3 sets of 12, slow on the way down.')], { now: at(110) }).asks[0];
+    assert.ok(late.flags.includes('late') && !late.unsure.includes('near-line'));
+    // Check me first, and the coach's row counts them.
+    assert.equal(sortAsks([clear, line], 'check-me')[0], line);
+    assert.equal(summarize([clear, line]).checkMe, 1);
+});
+test('saved reports: names, phone numbers, emails and links are taken out', () => {
+    assert.equal(scrubText('Hey Sam Lee, ring 555-123-4567 or jo@x.com, see https://a.com/b @samlee', { coach: ['Sam', 'Sam Lee'] }), 'Hey Coach, ring [phone] or [email], see https://link.removed @someone');
+    assert.equal(scrubText('Do 100 110 120 130 kg, 3x5 at 225'), 'Do 100 110 120 130 kg, 3x5 at 225', 'weights are not phone numbers');
+    assert.equal(scrubText('Samantha said hi', { coach: 'Sam' }), 'Samantha said hi', 'only whole names');
+    assert.equal(scrubText('Thanks José!', { client: 'José' }), 'Thanks Client!');
+});
+test('saved reports: a "Wrong score" report keeps the chat, the score and what the person said, and runs again', () => {
+    const ms = [client('q', 0, 'Hey Sam, how many sets of farmer carries today?'), coach('b', 0.4, 'Hi Jordan! Do 4 sets of 40 metres, rest 2 minutes between.'), client('z', 200, 'Unrelated later message')];
+    const now = at(3);
+    const given = checkChat(ms, { now }).asks[0];
+    const r = makeReport(ms, 'q', { verdict: 'wrong', problem: 'too-low', shouldBe: '95', note: 'Sam was great' }, { now, names: { coach: 'Sam', client: 'Jordan' }, savedAt: '2026-12-13T20:00:00Z' });
+    assert.equal(r.rulesVersion, RULES_VERSION);
+    assert.equal(r.gave.score, given.score);
+    assert.equal(r.problem, 'too-low');
+    assert.equal(r.shouldBe, 95);
+    assert.equal(r.note, 'Coach was great');
+    assert.ok(!/Sam|Jordan/.test(JSON.stringify(r)));
+    assert.equal(r.chat.length, 2, 'only the chat up to the check time and near the question');
+    assert.deepEqual(r.chat.map((m) => m.id), ['m1', 'm2'], 'fresh ids, no database ids');
+    assert.equal(r.chat[0].at, 0);
+    const again = checkChat(r.chat, { plan: r.plan, now: r.checkedAt }).asks[0];
+    assert.equal(again.score, r.gave.score);
+    assert.equal(r.scoreOnSavedChat, r.gave.score);
+    // "Score is right" keeps the score as the right one; an unknown problem becomes "other".
+    const right = makeReport(ms, 'q', { verdict: 'right' }, { now });
+    assert.equal(right.verdict, 'right'); assert.equal(right.problem, null); assert.equal(right.shouldBe, given.score);
+    assert.equal(makeReport(ms, 'q', { problem: 'nonsense' }, { now }).problem, 'other');
+    assert.ok(Object.keys(REPORT_PROBLEMS).includes('wrong-question'));
+    // Reply buttons keep pointing at the right message.
+    const rb = makeReport([client('q', 0, 'How heavy for rows?'), coach('b', 0.2, '60 kg.', { replyTo: 'q' })], 'q', {}, { now });
+    assert.equal(rb.chat[1].replyTo, 'm1');
+    const file = bundleReports([r, right]);
+    assert.equal(file.count, 2); assert.equal(file.wrong, 1); assert.equal(file.right, 1);
+    assert.throws(() => makeReport(ms, 'nope', {}, { now }));
 });
 console.log(`\n${passed} checks passed`);
