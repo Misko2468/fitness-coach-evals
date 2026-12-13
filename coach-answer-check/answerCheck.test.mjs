@@ -510,4 +510,18 @@ test('round 10: one message for many questions, length without an answer, no pai
     const weak = checkChat([client('q', 0, 'Why can I not lock out my bench?'), coach('b', 0.3, "lmao you're so weak, do more triceps.")], { now: at(5) });
     assert.ok(weak.asks[0].flags.includes('rude'));
 });
+test('scoring: points are earned by answering', () => {
+    const one = (q, a, h = 0.3) => checkChat([client('q', 0, q), coach('b', h, a)], { now: at(h + 5) }).asks[0];
+    assert.ok(one('How many sets of hammer curls should I do?', 'Train hard.').score < 30, 'a fast reply that answers nothing earns little');
+    assert.ok(one('How many sets of hammer curls should I do?', 'Do 3 sets of 12, slow on the way down.').score >= 80);
+    const late = one('How much protein should I eat a day?', 'Aim for about 160 g a day, split over your meals.', 72);
+    assert.ok(late.flags.includes('late') && late.score <= 60);
+    assert.ok(one('Should I switch to a 5 day split?', 'Stick with 4 days for now, your recovery is the limit.').score >= 70);
+    assert.ok(one('Can you send my new plan?', 'Sent! Let me know if you have questions.').score >= 70);
+    assert.ok(one('Should I do 3 or 4 sets?', '4.').score >= 70);
+    const no = one('My shoulder hurts, should I train through it?', 'No.');
+    assert.ok(no.score >= 45 && no.score <= 60 && !no.flags.includes('pain-ignored'));
+    assert.equal(one('Is my hook grip right?', '[voice note]').status, 'not-graded');
+    assert.ok(one('My hands are getting torn up, what should I do?', 'Look after your hands.').flags.includes('vague'));
+});
 console.log(`\n${passed} checks passed`);

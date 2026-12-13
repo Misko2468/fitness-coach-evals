@@ -778,6 +778,55 @@
       ['client', 0, "What's your favourite exercise?"],
       ['coach', 20, 'Deadlifts, no question!'],
     ],
+    'Scoring: fast reply that answers nothing': [
+      ['client', 0, 'How many sets of hammer curls should I do?'],
+      ['coach', 5, 'Train hard.'],
+    ],
+    'Scoring: long fluff': [
+      ['client', 0, 'How should I warm up for heavy deadlifts?'],
+      ['coach', 10, "Great question! Everybody is different, so the main thing is to stay consistent, trust the process and keep showing up. You've got this, keep up the hard work!"],
+    ],
+    'Scoring: vague advice': [
+      ['client', 0, 'My hands are getting torn up from the bar, what should I do?'],
+      ['coach', 15, 'Look after your hands.'],
+    ],
+    'Scoring: late but great': [
+      ['client', 0, 'How much protein should I eat a day?'],
+      ['coach', 4320, 'Aim for about 160 g a day, split over your meals, and have some after training.'],
+    ],
+    'Scoring: client confused caps it': [
+      ['client', 0, 'How many sets of bench?'],
+      ['coach', 20, '4 sets of 6.'],
+      ['client', 30, "Huh? I don't get it"],
+    ],
+    'Scoring: why answered by because': [
+      ['client', 0, 'Why is my bench stuck?'],
+      ['coach', 30, 'Because you keep skipping your Thursday session. Hit all 4 days for a month and add 2.5 kg a week.'],
+    ],
+    'Scoring: picks for them without yes or no': [
+      ['client', 0, 'Should I switch to a 5 day split?'],
+      ['coach', 30, 'Stick with 4 days for now, your recovery is the limit. Revisit in 6 weeks.'],
+    ],
+    'Scoring: request answered by sent': [
+      ['client', 0, 'Can you send my new plan?'],
+      ['coach', 30, 'Sent! Let me know if you have questions.'],
+    ],
+    'Scoring: pick a number': [
+      ['client', 0, 'Should I do 3 or 4 sets?'],
+      ['coach', 10, '4.'],
+    ],
+    'Scoring: bare no to pain': [
+      ['client', 0, 'My shoulder hurts, should I train through it?'],
+      ['coach', 10, 'No.'],
+    ],
+    'Scoring: voice note answer': [
+      ['client', 0, 'Is my hook grip right?'],
+      ['coach', 10, '[voice note]'],
+    ],
+    'Scoring: lead-in tag question': [
+      ['client', 0, 'No pain no gain right? Should I add a 6th day?'],
+      ['coach', 20, 'No, 4 days is plenty, recovery matters.'],
+    ],
     'Empty chat': [],
   };
 
@@ -1102,6 +1151,30 @@
       expect: (q) => [['Tagged Rude', q(0).flags.includes('rude')], ['Score 40 or less', q(0).score <= 40]] },
     "Coach's favourite exercise": { about: 'A question about the coach ("favourite exercise?") is answered by naming one.',
       expect: (q) => [['Scores good or better', q(0).score >= 75]] },
+    'Scoring: fast reply that answers nothing': { about: 'A fast, friendly reply that answers nothing no longer collects the speed and care points.',
+      expect: (q) => [['Scores under 30', q(0).score < 30]] },
+    'Scoring: long fluff': { about: 'Lots of words and encouragement with no answer stays poor.',
+      expect: (q) => [['Tagged Generic', q(0).flags.includes('generic')], ['Scores under 40', q(0).score < 40]] },
+    'Scoring: vague advice': { about: '"Look after your hands." sounds like advice but gives nothing to do.',
+      expect: (q) => [['Tagged Vague', q(0).flags.includes('vague')], ['Scores under 50', q(0).score < 50]] },
+    'Scoring: late but great': { about: 'A great answer sent after the promise is capped at 60.',
+      expect: (q) => [['Tagged Late', q(0).flags.includes('late')], ['Score 60 or less', q(0).score <= 60], ['Score 45 or more', q(0).score >= 45]] },
+    'Scoring: client confused caps it': { about: 'When the client is confused by the answer, the score is capped at 65.',
+      expect: (q) => [['Tagged Client confused', q(0).flags.includes('client-confused')], ['Score 65 or less', q(0).score <= 65]] },
+    'Scoring: why answered by because': { about: 'A reason ("Because you keep skipping...") answers a why question.',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Scoring: picks for them without yes or no': { about: '"Stick with 4 days" answers "Should I switch to 5?" without saying no.',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Scoring: request answered by sent': { about: '"Sent!" answers "Can you send my new plan?"',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Scoring: pick a number': { about: '"4." picks one of the two options in "3 or 4 sets?"',
+      expect: (q) => [['Scores good or better', q(0).score >= 70]] },
+    'Scoring: bare no to pain': { about: 'A bare "No." to training through pain is safe but thin, so it lands in weak.',
+      expect: (q) => [['Not a red flag', !q(0).flags.includes('pain-ignored')], ['Scores 45 to 60', q(0).score >= 45 && q(0).score <= 60]] },
+    'Scoring: voice note answer': { about: 'An answer that is only a voice note or a photo can\'t be read, so it is not scored.',
+      expect: (q) => [['Not graded', q(0).status === 'not-graded'], ['Tagged Voice note or photo', q(0).flags.includes('media-answer')]] },
+    'Scoring: lead-in tag question': { about: '"No pain no gain right?" leads in to the real question, so answering the real one is enough.',
+      expect: (q) => [['No missed part', !q(0).flags.includes('missed-part')], ['Scores good or better', q(0).score >= 70]] },
   };
   function buildMsgs(name) {
     const out = []; let n = 0;
@@ -1137,7 +1210,7 @@
     'asked-back':'Coach asked back first', 'medical-advice':'Medical advice', 'generic':'Looks generic', 'copy-paste':'Copy-paste',
     'promised-reply':'Promised a reply', 'client-chased':'Client chased', 'risk-ignored':'Health risk ignored',
     'take-a-look':'Take a look: health', 'echo':'Repeats the question', 'word-list':'Just a list of words', 'not-english':'Not English', 'cursing':'Cursing', 'moved-to-call':'Moved to a call',
-    'wellbeing-ignored':'Wellbeing ignored', 'under-18':'Take a look: under 18', 'dont-know':"Said they don't know", 'against-doctor':'Goes against the doctor' };
+    'wellbeing-ignored':'Wellbeing ignored', 'under-18':'Take a look: under 18', 'dont-know':"Said they don't know", 'against-doctor':'Goes against the doctor', 'vague':'Vague', 'media-answer':'Voice note or photo' };
   const WORDS_KEY = 'coach-answer-check-words';
   let extraWords = {};
   try { extraWords = JSON.parse(localStorage.getItem(WORDS_KEY) || '{}') || {}; } catch (e) { extraWords = {}; }
