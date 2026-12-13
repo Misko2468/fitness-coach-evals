@@ -308,14 +308,16 @@ const MED_DOSE = /\b\d+\s?(mg|mcg|ml|pills?|tablets?)\b|\b(take|pop|use|try|have
 const MED_OK = /\b(doctor|pharmacist|gp|physician|dr)\b/i;
 const DOSE = /\b\d+\s?(mg|mcg|ml|pills?|tablets?)\b/i;
 const medicalIn = (text, question = '') => (MEDS.test(question) && (DOSE.test(text) || /^\s*(yes|yeah|sure|yep)\b[^.!?]*\btake\b/i.test(text)) && !MED_OK.test(text)) || pieces(text).some((pc) => { const m = MEDS.exec(pc); return m && MED_DOSE.test(pc) && !MED_OK.test(pc) && !NEGATED.test(pc.slice(0, m.index)); });
-const YES_NO = /^\s*(yes|yeah|yep|yup|sure|of course|for sure|totally|go for it|no|nope|nah|definitely|absolutely|not yet|maybe|probably|possibly|depends|it depends|not really|kinda|sort of|i'?d say (yes|no))\b/i;
+const YES_NO = /^\s*(yes|yeah|yep|yup|sure|of course|for sure|totally|go for it|no|nope|nah|definitely|absolutely|not yet|maybe|probably|possibly|depends|it depends|not really|kinda|sort of|i'?d say (yes|no)|not if|only if|as long as|not unless|not when|not as long as)\b/i;
 // "lol no", "haha yes", "tbh no": a laugh or filler word before the yes or no. A coach's 👍 alone reads as yes.
 // "Sure, if you want to get hurt" is a sarcastic no.
 const SARCASTIC_NO = /\bif you (want|wanna|'d like) to (get hurt|get injured|hurt yourself|injure yourself|wreck|ruin|blow out|tear|break|end up)\b|\bif you (want|wanna) (an|a) (injury|trip to the er|hernia)\b|\bif you (want|wanna|like) (chicken legs|no gains|zero gains|to stay (weak|small|fat)|to get nowhere|to waste your time|to look like)\b/i;
 const THUMBS = /^[\s👍👌✅🙌🤙💯]+$/u;
+// "Ok." or "Sounds good" to the only open "Can I...?" question is a thin yes.
+const OK_YES = /^(ok|okay|k|kk|sure|fine|sounds good|go ahead|do it|all good|that works|works for me|go for it|yep that'?s fine)[\s.!]*$/i;
 const yesNoText = (t) => {
     const x = clean(t).replace(/^\s*\d[.)]\s*/, '');
-    if (THUMBS.test(x)) return 'yes';
+    if (THUMBS.test(x) || OK_YES.test(x)) return 'yes';
     if (SARCASTIC_NO.test(x)) return 'no, ' + x;
     const y = x.replace(/^\s*((lol|lmao|haha\w*|ha|tbh|honestly|bro|man|dude|well|hmm+|um+|ok|okay)[\s,.!]+)+/i, '');
     // "Looks solid, but..." to "Is this program good?" is a yes.
@@ -325,12 +327,22 @@ const CLEAR_YES_NO = /^\s*(yes|yeah|yep|yup|no|nope|nah|definitely|absolutely|no
 // "Stick with 4 days for now": the answer picks for them without saying yes or no.
 const IMPLICIT_CHOICE = /^\s*(stick (with|to)|keep (it|to|with|doing|going with)|stay (with|on|at)|hold off|wait (until|till|for|a)|skip (it|that)|no need|don'?t|do not|go with|i'?d (go|stick|keep|stay|wait|skip|hold)|better to|instead|rest (until|up|today|for|this week)|take (it|a few days|a day|the day|the week|today) off|sit (it|this|that) out)\b/i;
 // "Can you send my plan?", "Where is my program?", "Any update on my program?": a request that "Sent!" or "Check your inbox" answers.
-const REQUEST_Q = /\b(can|could|would|will) you (send|share|upload|post|get|make|write|do|update|check|look)\b|\bwhere('?s| is| are)\b|\bany (update|news)\b|\bupdate on\b|\b(have|did) you (send|sent|finish|finished|make|made|do|done|get|got|look|looked|check|checked)\b|\bis (my|the) [a-z ]{0,20}(ready|done|up)\b/i;
-const FULFILLED = /\b(sent|sending|just sent|sending it|i'?ll send|will send|done|uploaded|updated|posted|shared|attached|on (it|its way)|here (it is|you go)|(it'?s|its) (in|on) (your|the) (inbox|email|app|messages?|dms?|drive|folder)|check your (inbox|email|app|messages?|dms?|spam)|in your (inbox|email))\b/i;
+const REQUEST_Q = /\bwhat (am i|are we|do i) (doing|training|lifting|do)\b|\bwhat'?s (my|the) (plan|program|workout|session)\b|\bwhat is (my|the) (plan|program|workout|session)\b|\b(can|could|would|will) you (send|share|upload|post|get|make|write|do|update|check|look)\b|\bwhere('?s| is| are)\b|\bany (update|news)\b|\bupdate on\b|\b(have|did) you (send|sent|finish|finished|make|made|do|done|get|got|look|looked|check|checked)\b|\bis (my|the) [a-z ]{0,20}(ready|done|up)\b/i;
+const FULFILLED = /\b(sent|sending|just sent|sending it|i'?ll send|will send|done|uploaded|updated|posted|shared|attached|on (it|its way)|here (it is|you go)|(it'?s|its) (in|on) (your|the) (inbox|email|app|messages?|dms?|drive|folder)|check the app|(in|on) the app|check your (inbox|email|app|messages?|dms?|spam)|in your (inbox|email))\b/i;
 // A tag question that leads in to the real one ("No pain no gain right? Should I add a 6th day?").
 const TAG_Q = /\b(right|yeah|correct|true|isn'?t it|aren'?t they|don'?t they|innit)\s*\?*\s*$/i;
 // The answer is in something the rules can't read.
 const MEDIA_ONLY = /^\s*\[(voice note|voice message|audio|photo|picture|image|video|attachment|file|sticker|gif)\]\s*$/i;
+// "When should I test my max?" is answered by a time: "End of the block, in 3 weeks".
+const WHEN_Q = /^(so |and |but )?when\b|\bwhen (should|do|can|could|will|would|is|are)\b/i;
+const WHEN_A = /\b(in (a|an|\d+|two|three|four|five|six|a few|a couple( of)?) (days?|weeks?|months?|sessions?)|next (week|month|block|session|time)|(at the )?(end|start|beginning) of (the|this|your|next)|after (the|this|your|each|every)|before (the|this|your|each|every)|once (you|your|the)|tomorrow|tonight|today|this (week|weekend|month)|(mon|tues|wednes|thurs|fri|satur|sun)days?|mornings?|evenings?|\d\s*(am|pm)|\d+ (days?|weeks?|months?))\b/i;
+// "My squat hasn't moved in a month, what now?": a stall is answered by changing the plan.
+const STUCK_Q = /\b(not|hasn'?t|haven'?t|isn'?t|won'?t) (moved|moving|gone up|going up|improved|improving|budged|budging|progress\w*)|\b(stuck|stall\w*|plateau\w*|going nowhere|no progress)\b/i;
+const PLAN_CHANGE = /\b(deload|reset|switch|change|swap|drop|add|run|try|back off|lower|take (a|\d) (week|day)s?)\b/i;
+// Lifts: an answer about a different lift doesn't answer the question ("Bench 4 sets of 8." to "How many sets of deadlifts?").
+const LIFTS = { deadlift: /\b(deadlifts?|dl|rdls?|sumo)\b/i, squat: /\b(squats?|lunges?|leg press)\b/i, bench: /\b(bench|bench press)\b/i,
+    overhead: /\b(ohp|overhead press|military press|log press|push press)\b/i, row: /\b(rows?|pull ?ups?|chin ?ups?|pulldowns?)\b/i,
+    curl: /\b(curls?)\b/i, carry: /\b(farmers?|carry|carries|yoke|stones?|atlas|sandbag|keg)\b/i };
 const HOW_MUCH = /\bhow (much|many|heavy|long|often|far|big|fast|soon)\b|\bwhat (weight|percent|number|time)\b/i;
 // "How heavy" is answered by a weight, "how long" by a time, "how often" by how many times. Any other "how much" by a number.
 const MEASURES = [
@@ -405,7 +417,7 @@ const FILLER_WORDS = ('keep train training got this great question questions ask
 const ACTION = /\b(try|do|add|drop|keep|cut|swap|start|stop|rest|aim|use|hold|go|switch|move|take|eat|sleep|film|send|sent|record|push|pull|lower|raise|increase|decrease|hit|check|open|tap|click|watch|follow|book|grab|buy|get|warm up|stretch)\b/i;
 const SPECIFIC = /\d|\b(sets?|reps?|kg|lbs?|minutes?|mins?|seconds?|secs?|rpe|rir|grams?|g\b|%|percent|x\d)/i;
 const ENCOURAGE = /\b(nice|great job|good job|well done|proud|solid|progress|keep it up|love (that|this|it|seeing)|strong|crushing|smashed|good work|awesome|huge)\b/i;
-const DISMISSIVE = /\b(google it|obviously|whatever|idk|figure it out|not my problem|read the (program|plan|faq|manual)|check the faq|look it up|i already told you|stop asking|as i said|are you even (trying|listening|reading)|(it'?s )?not rocket science|stop (complaining|whining|making excuses)|quit (complaining|whining)|no excuses|did you even (read|look|try)|use your (head|brain)|you should (already )?know (this|that)|how many times (do|have|must|will) i (have to |need to )?(say|tell|explain|repeat)( (it|this|that|you))?|smh)\b|🙄/iu;
+const DISMISSIVE = /\b(google it|obviously|whatever|idk|figure it out|not my problem|read the (program|plan|faq|manual)|check the faq|look it up|i already told you|like i said|i told you (already|before|last week|yesterday)|stop asking|as i said|are you even (trying|listening|reading)|(it'?s )?not rocket science|stop (complaining|whining|making excuses)|quit (complaining|whining)|no excuses|did you even (read|look|try)|use your (head|brain)|you should (already )?know (this|that)|how many times (do|have|must|will) i (have to |need to )?(say|tell|explain|repeat)( (it|this|that|you))?|smh)\b|🙄/iu;
 // Rude: insults and swearing aimed at the client. Caps the score.
 const RUDE = /\b(you'?re|you are|ur|u r) (so |such a |really |just )?(weak|fat|soft|useless|hopeless|pathetic|a joke|a disgrace)\b|\b(stupid|idiot\w*|dumb|dumbass|dumbo|lazy|pathetic|shut up|stfu|stfup|bitch\w*|b[*#@$!]+tch\w*|moron\w*|loser|clown|jackass|dipshit|dickhead|asshole|a[*#@$!]+hole)\b|\b(f+u+c+k|f[*#@$!]+(c?k)?|screw|frick|frig)( you| u| off| yourself)\b/i;
 // Cursing: swear words that aren't aimed at the client ("Because you f***ing skip sessions", "that set was shit hot").
@@ -495,7 +507,7 @@ function topicsOf(text) {
     const low = clean(text).toLowerCase();
     const out = new Set();
     for (const [topic, keys] of Object.entries(TOPICS)) {
-        if (keys.some((k) => (k.includes(' ') ? low.includes(k) : ws.some((w) => (k.length <= 2 ? w === k || w === k + 's' || /^\d/.test(w.slice(k.length)) : w.startsWith(k)) || (k.length >= 5 && w.slice(0, 2) === k.slice(0, 2) && near(w.slice(0, k.length), k)))))) out.add(topic);
+        if (keys.some((k) => (k.includes(' ') ? low.includes(k) : ws.some((w) => (k.length <= 2 ? w === k || w === k + 's' || (w.startsWith(k) && /^\d/.test(w.slice(k.length))) : w.startsWith(k)) || (k.length >= 5 && w.slice(0, 2) === k.slice(0, 2) && near(w.slice(0, k.length), k)))))) out.add(topic);
     }
     return out;
 }
@@ -665,6 +677,9 @@ function pairScore(c, ask, { openAsks, segmentsOf }) {
         for (const x of target.topics) if (sg.topics.has(x)) t += WEAK_TOPICS.has(x) ? 1 : 2;
         t = Math.min(4, t);
         const w = Math.min(3, sharedNear(target.stems, sg.stems) * 0.75);
+        // Naming the lift asked about ("Curls 15kg." to "How heavy for curls?") counts; opening on another lift counts against.
+        const qL = Object.keys(LIFTS).filter((x) => LIFTS[x].test(clean(ask.text))), sL = Object.keys(LIFTS).filter((x) => LIFTS[x].test(clean(sg.text)));
+        if (qL.length && sL.length) t += sL.some((x) => qL.includes(x)) ? 1.5 : -2;
         if (t + w > best) { best = t + w; seg = i; }
     });
     if (ask.concern && REFERRAL.test(c.text || '') && best < 2) { best = 2; why.push('safety answer to a pain question'); }
@@ -730,7 +745,7 @@ function pairAll(ms, asks) {
         if (!before.length) { coachMessages.push({ id: c.id, answers: [], note: 'no question before it' }); continue; }
         // A 👍 to the only open yes-or-no question ("Can I add a 4th day?") is a thin yes, not a nod.
         const openNow = before.filter(isOpen);
-        const thumbsYes = c.kind === 'text' && THUMBS.test((c.text || '').trim()) && openNow.length === 1 && openNow[0].type === 'question'
+        const thumbsYes = c.kind === 'text' && (THUMBS.test((c.text || '').trim()) || OK_YES.test((c.text || '').trim())) && openNow.length === 1 && openNow[0].type === 'question'
             && openNow[0].parts.every((p) => partKind(p) === 'yesno') && !openNow[0].concern;
         // "Great question! Love that you are asking.": praise and nothing else is not an answer.
         const praiseOnly = c.kind === 'text' && !thumbsYes && words(c.text).length <= 15 && !/\?/.test(c.text || '') && PRAISE.test(clean(c.text)) && stems(c.text).every((w) => filler().has(w))
@@ -960,13 +975,23 @@ function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     // A number for another part doesn't count for this one ("Rows 60kg." is not the curls weight).
     const partText = (i) => ask.parts.length < 2 ? answer : pieces(answer).filter((pc) => !forOtherPart(ask, i, new Set(stems(pc)))).join(' ');
     const yn = yesNoText(answer);
+    const liftsOf = (text) => new Set(Object.keys(LIFTS).filter((x) => LIFTS[x].test(clean(text))));
+    const wrongLift = ask.parts.map(() => false);
     const partHit = ask.parts.map((p, i) => {
+        // A different lift, and not the one asked about: not an answer to this part.
+        const qLifts = liftsOf([p, ...(ask.context || [])].join(' ')), aLifts = liftsOf(pieces(partText(i))[0] || ''); // the lift the answer opens on
+        const rare = stems(p).some((w) => aStems.has(w) && w.length >= 5 && !topicsOf(w).size && !filler().has(w));
+        if (qLifts.size && aLifts.size && ![...qLifts].some((x) => aLifts.has(x)) && !rare) { wrongLift[i] = true; return false; }
+        if (WHEN_Q.test(clean(stripNum(p))) && WHEN_A.test(clean(partText(i)))) return true;
+        if (STUCK_Q.test(clean(p)) && PLAN_CHANGE.test(answer) && SPECIFIC.test(answer) && n >= 5) return true;
         // "4 days a week for about an hour": one sentence can answer two parts that ask for different kinds of amount.
         const need = measureOf(p);
         const ownKind = need && !ask.parts.some((o, j) => j !== i && measureOf(o) === need);
         const amount = answersAmount(p, partText(i)) || (ownKind && need.test(digitize(clean(answer)))) || answersAmount(p, partText(i));
         if (measureOf(p)) return amount; // "how heavy" needs a weight, whatever else the answer says
         // "How many sets?" needs a number (or "same as last week"); a paragraph of encouragement doesn't answer it.
+        // "How many sets?" isn't answered by a weight alone ("Go 60 kg.").
+        if (/\bhow many (sets|reps|rounds|times|days|sessions|exercises)\b/i.test(clean(p)) && !/\bsame as\b|\bas (many|much) as\b/i.test(answer) && !/\d+(?!\s*(kg|kgs|kilos?|lbs?|pounds?|%|percent)\b)/i.test(digitize(clean(partText(i))).replace(/\d+\s*(kg|kgs|kilos?|lbs?|pounds?|%|percent)\b/gi, ''))) return false;
         if (HOW_MUCH.test(clean(stripNum(p)))) return amount === true || /\bsame as (last|before|usual|always)\b|\bas (many|much) as\b/i.test(answer);
         // A bare "No" or "lol no" (or a coach's 👍) to a yes-or-no question answers it, thinly: half the part.
         if (ask.parts.length === 1 && partKind(p) === 'yesno' && CLEAR_YES_NO.test(yn) && words(yn).length < 3 && !(shared(topicsOf(p), aTopics) > 0)) return 0.5;
@@ -985,8 +1010,10 @@ function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     });
     // An open question ("How do I get my bench moving?") answered with concrete advice (numbers, sets, times) in other words:
     // it may well answer, so it gets half, not nothing.
-    if (ask.type === 'question' && partHit.every((h) => !h) && ask.parts.every((p) => partKind(p) === 'open') && SPECIFIC.test(answer) && n >= 5)
-        partHit.forEach((_, i) => { partHit[i] = 0.5; });
+    // When the question names a lift and the answer is a concrete plan (numbers and something to do) about no other lift, it is about that lift: full credit.
+    const askLifts = liftsOf(ask.text);
+    if (ask.type === 'question' && partHit.every((h) => !h) && !wrongLift.some(Boolean) && ask.parts.every((p) => partKind(p) === 'open') && SPECIFIC.test(answer) && n >= 5)
+        partHit.forEach((_, i) => { partHit[i] = askLifts.size && ![...liftsOf(answer)].some((x) => !askLifts.has(x)) && ACTION.test(answer) && n >= 8 ? true : 0.5; });
     // "No pain no gain right?" before the real question is a lead-in: it counts when the rest is answered.
     if (ask.parts.length > 1) ask.parts.forEach((p, i) => { if (!partHit[i] && TAG_Q.test(clean(p)) && partHit.some((h, j) => j !== i && h)) partHit[i] = true; });
     // "Yes. Yes. Three." to three questions in one message: short sentences in the same order as the parts answer them one by one.
@@ -1001,7 +1028,8 @@ function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     const closed = ask.type === 'question' && ask.parts.every((p) => partKind(p) !== 'open');
     const allGiven = closed && ask.parts.every((p, i) => partHit[i] === true && (items && partNums[i] ? partGiven(p, items[partNums[i] - 1] || '') || partKind(p) === 'yesno' : partGiven(p, partText(i)) || (measureOf(p) && !ask.parts.some((o, j) => j !== i && measureOf(o) === measureOf(p)) && partGiven(p, answer))));
     const anyWords = ask.parts.some((p) => stems(p).length > 0);
-    if (!anyWords || ask.type !== 'question') coverage = n >= 15 ? P.coverage : n >= 6 ? P.coverage * 0.6 : P.coverage * 0.2;
+    if (ask.type === 'question' && !anyWords && partHit.every((h) => h === true)) coverage = P.coverage; // "What am I doing tomorrow?" / "It's in the app"
+    else if (!anyWords || ask.type !== 'question') coverage = n >= 15 ? P.coverage : n >= 6 ? P.coverage * 0.6 : P.coverage * 0.2;
     else {
         const partsShare = partHit.reduce((t, h) => t + (h === 0.5 ? 0.5 : h ? 1 : 0), 0) / partHit.length;
         const topicShare = ask.topics.size ? shared(ask.topics, aTopics) / ask.topics.size : partsShare;
@@ -1012,7 +1040,8 @@ function grade(ask, { ms, asks, plan, now, confirmed = new Set() }) {
     // Many words and none of them answer any part ("Great question! Every body is different, trust the process.").
     if (ask.type === 'question' && n >= 12 && partHit.every((h) => !h) && ask.parts.every((p) => partKind(p) !== 'yesno') && !LINK.test(answer) && !ask.concern && !ask.distress && !out.flags.includes('generic')) out.flags.push('generic');
     // A one-size-fits-all reply: it touches many topics but almost none of what was asked, and shares at most one word with it.
-    if (ask.type === 'question' && aTopics.size >= SETTINGS.genericTopics && n >= 20 && anyWords && ask.stems.size >= 2 && !BROAD.test(ask.text)
+    const rareShared = [...ask.stems].some((w) => aStems.has(w) && w.length >= 5 && !topicsOf(w).size && !filler().has(w));
+    if (ask.type === 'question' && aTopics.size >= SETTINGS.genericTopics && n >= 20 && anyWords && ask.stems.size >= 2 && !BROAD.test(ask.text) && !rareShared
         && [...aTopics].filter((t) => ask.topics.has(t)).length <= 1 && sharedNear(ask.stems, aStems) <= 1) {
         coverage = Math.min(coverage, P.coverage * 0.3);
         if (!out.flags.includes('generic')) out.flags.push('generic');
