@@ -11,7 +11,7 @@ const byId = (r) => Object.fromEntries(r.asks.map((a) => [a.id, a]));
 let passed = 0;
 const test = (name, fn) => { fn(); passed += 1; console.log('ok -', name); };
 
-test("Michael's example: A1 A2 B1 A3 B2 B3 pairs each answer to its own question", () => {
+test("Out-of-order example: A1 A2 B1 A3 B2 B3 pairs each answer to its own question", () => {
     const r = checkChat([
         client('A1', 0, 'How many sets should I do for wrist curls?'),
         client('A2', 0.02, 'Also my elbow hurts a bit after farmer carries, is that normal?'),
@@ -127,7 +127,7 @@ test('summary for the coach row', () => {
     assert.equal(s.onTimePercent, 100);
 });
 
-test("Michael's test: a second coach message finishes a two-question message", () => {
+test("Two-part question: a second coach message finishes a two-question message", () => {
     const m = (h) => h / 60;
     const r = checkChat([
         client('Q1', m(0), 'How much protein should I eat a day?'),

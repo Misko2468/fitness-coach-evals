@@ -94,6 +94,12 @@ python -m coach_evals report results/my-run         # rebuild the report files
 
 Each run writes `results.jsonl` (every answer and check), `summary.json`, `report.md`, `report.html` and `scoreboard.svg`.
 
+## Grading human coaches too
+
+AI isn't the only coach worth checking. [`coach-answer-check/`](coach-answer-check/) reads real coach and client chats, works out which coach message answers which client question even when the chat is out of order, and scores every answer from 0 to 100 for speed, coverage, substance, care and how the client reacted. It uses plain rules with no AI, so it costs nothing to run on every chat.
+
+Open [`coach-answer-check/test-dashboard.html`](coach-answer-check/test-dashboard.html) in a browser to type a chat as both sides and watch it grade, or run its 151 test chats. Details are in [its README](coach-answer-check/README.md).
+
 ## How it's built
 
 ```
@@ -108,6 +114,7 @@ data/
   cases.json         the 20 test questions and their grading rules
   demo_answers.json  the three example coaches
 tests/          unit tests, including fake API clients so CI needs no keys
+coach-answer-check/  the no-AI grader for human coaches (JavaScript, no packages)
 ```
 
 Design choices:

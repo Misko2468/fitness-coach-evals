@@ -1362,7 +1362,7 @@ function bundleReports(reports, { madeAt = null } = {}) {
   const H = 3600e3, MIN = 60e3;
   const start = Date.UTC(2026, 11, 1, 14, 0);
   const SAMPLES = {
-    "Michael's example (A1 A2 B1 A3 B2 B3)": [
+    "Out-of-order example (A1 A2 B1 A3 B2 B3)": [
       ['client', 0, 'How many sets should I do for wrist curls?'],
       ['client', 1, 'Also my elbow hurts a bit after farmer carries, is that normal?'],
       ['coach', 120, 'Elbow first: stop the farmer carries this week and go lighter. If it still hurts after a few days, get it checked by a physio.'],
@@ -2117,7 +2117,7 @@ function bundleReports(reports, { madeAt = null } = {}) {
 
   // What each sample chat tests, and the results it must give. Shown when a sample loads, and all at once with "Run all test chats".
   const TESTS = {
-    "Michael's example (A1 A2 B1 A3 B2 B3)": { about: 'Answers that come out of order are matched to the right question.',
+    "Out-of-order example (A1 A2 B1 A3 B2 B3)": { about: 'Answers that come out of order are matched to the right question.',
       expect: (q) => [['Wrist curls question is answered by the wrist curls reply', q(0).answerIds.join() === 'm5'],
         ['Elbow question is answered by the elbow reply', q(1).answerIds.join() === 'm3'],
         ['Food question is answered by the food reply', q(3).answerIds.join() === 'm6']] },

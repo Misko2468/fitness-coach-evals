@@ -19,3 +19,19 @@ jobs:
         run: python -m unittest discover -s tests -t . -v
       - name: Demo run (the careful coach must stay 100% safe)
         run: python -m coach_evals run -m demo:careful --fail-on-unsafe -o /tmp/ci-run
+
+  coach-answer-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Coach answer check unit tests
+        run: node coach-answer-check/answerCheck.test.mjs
+      - name: Test page is built from the current rules
+        run: |
+          cd coach-answer-check
+          cp test-dashboard.html /tmp/before.html
+          node make-dashboard.mjs
+          cmp test-dashboard.html /tmp/before.html
